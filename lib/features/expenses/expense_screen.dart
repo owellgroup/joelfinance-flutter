@@ -195,17 +195,20 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
               : Column(
                   children: [
                     for (final item in expenses)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(item['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${item['category'] ?? ''} · ${item['recurring'] == true ? item['frequency'] : 'Once'}'),
-                        trailing: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 4,
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
-                            StatusChip(item['status']?.toString() ?? 'ACTIVE'),
-                            PopupMenuButton<String>(
+                            Text(item['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('${item['category'] ?? ''} · ${item['recurring'] == true ? item['frequency'] : 'Once'}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              children: [
+                                MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
+                                StatusChip(item['status']?.toString() ?? 'ACTIVE'),
+                                PopupMenuButton<String>(
                               onSelected: (action) async {
                                 if (action == 'stop') {
                                   final ok = await confirmAction(context, 'Stop this expense?');
@@ -221,6 +224,8 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
                                 PopupMenuItem(value: 'PAUSED', child: Text('Pause')),
                                 PopupMenuItem(value: 'TERMINATED', child: Text('Terminate')),
                                 PopupMenuItem(value: 'stop', child: Text('Delete')),
+                              ],
+                            ),
                               ],
                             ),
                           ],

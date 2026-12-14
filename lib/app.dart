@@ -176,17 +176,16 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final body = Column(
       children: [
         _TopBar(unread: unread, onBell: () => context.go('/settings'), onTheme: _toggleTheme),
-        if (session.uploading || session.waitingToUpload || (note != null && note.isNotEmpty))
+        if (session.waitingToUpload || (note != null && note.isNotEmpty))
           Material(
-            color: session.waitingToUpload ? AppColors.lightOrange : session.uploading ? AppColors.lightOrange : const Color(0xFFFFE4E4),
+            color: session.waitingToUpload ? AppColors.lightOrange : const Color(0xFFFFE4E4),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
-                session.uploading
-                    ? 'Uploading $pending saved change${pending == 1 ? '' : 's'}...'
-                    : session.waitingToUpload
-                        ? 'Saved on this device. $pending change${pending == 1 ? '' : 's'} will upload when the JoelFinance server can be reached.'
-                        : note ?? '',
+                session.waitingToUpload
+                    ? 'Saved on this device. $pending change${pending == 1 ? '' : 's'} will be backed up when the server can be reached.'
+                    : note ?? '',
+                softWrap: true,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
@@ -265,7 +264,7 @@ class _TopBar extends StatelessWidget {
         child: Row(
           children: [
             if (mobile) Builder(builder: (context) => IconButton(onPressed: () => Scaffold.of(context).openDrawer(), icon: const Icon(Icons.menu_rounded))),
-            if (mobile) const BrandLogo(height: 48),
+            if (mobile) const Flexible(child: BrandLogo(height: 40)),
             const Spacer(),
             IconButton(
               tooltip: Theme.of(context).brightness == Brightness.dark ? 'White theme' : 'Dark theme',

@@ -161,16 +161,23 @@ class _Items extends StatelessWidget {
           : Column(
               children: [
                 for (final item in items.take(6))
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(item['description']?.toString() ?? ''),
-                    subtitle: Text(prettyDate(item['date'])),
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
-                        StatusChip(item['status']?.toString() ?? ''),
+                        Text(item['description']?.toString() ?? ''),
+                        Text(prettyDate(item['date']), style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
+                            StatusChip(item['status']?.toString() ?? ''),
+                          ],
+                        ),
                       ],
                     ),
                   ),

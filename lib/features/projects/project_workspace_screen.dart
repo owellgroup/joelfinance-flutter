@@ -286,19 +286,21 @@ class _MilestonesState extends ConsumerState<_Milestones> {
           for (final item in items)
             ListTile(
               title: Text(item['name']?.toString() ?? ''),
-              subtitle: Text(item['targetDate'] == null ? 'No date' : prettyDate(item['targetDate'])),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+              subtitle: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  Text(item['targetDate'] == null ? 'No date' : prettyDate(item['targetDate'])),
                   StatusChip(item['status']?.toString() ?? ''),
-                  IconButton(onPressed: () async {
-                    final ok = await confirmAction(context, 'Remove this milestone?');
-                    if (!context.mounted || !ok) return;
-                    await runAction(context, () => ref.read(apiProvider).deleteProjectMilestone(item['id'].toString()), success: 'Milestone removed');
-                    load();
-                  }, icon: const Icon(Icons.delete_outline_rounded)),
                 ],
               ),
+              trailing: IconButton(onPressed: () async {
+                final ok = await confirmAction(context, 'Remove this milestone?');
+                if (!context.mounted || !ok) return;
+                await runAction(context, () => ref.read(apiProvider).deleteProjectMilestone(item['id'].toString()), success: 'Milestone removed');
+                load();
+              }, icon: const Icon(Icons.delete_outline_rounded)),
               onTap: () => edit(existing: item),
             ),
           if (items.isEmpty) const EmptyView(title: 'No milestones', message: 'Mark the dates this project needs to hit.'),

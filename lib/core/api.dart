@@ -82,6 +82,7 @@ class Api {
   Timer? _timer; // Holds the upload timer so it is not discarded.
   bool _syncing = false;
   bool _waiting = false;
+  final Set<String> _refreshing = {};
   String? _syncNote;
   DateTime? _probedAt;
   bool _online = false;
@@ -346,30 +347,9 @@ class Api {
 
   Future<dynamic> _write(String method, String path, {Map<String, dynamic>? query, Map<String, dynamic>? body, bool queue = true}) async {
     if (!usesLocalDb || !queue) return _network(method, path, query: query, body: body);
-    final existingId = method == 'POST' ? null : _resourceId(path);
-    if (existingId != null && _store.pending().any((item) => item.localId == existingId)) {
-      final saved = _saveLocal(method, path, query: query, body: body);
-      unawaited(sync());
-      return saved ?? <String, dynamic>{};
-    }
-    try {
-      final data = await _network(method, path, query: query, body: body);
-      _markOnline();
-      if (data is Map) {
-        final saved = Map<String, dynamic>.from(data);
-        _store.merge(method, path, saved);
-        final id = saved['id']?.toString();
-        if (id != null) _store.write('GET ${_collection(method, path)}/$id', saved);
-      }
-      await _refreshMatching(method, path);
-      if (_store.pendingCount() > 0) unawaited(sync());
-      return data ?? <String, dynamic>{};
-    } on ApiException catch (error) {
-      if (!error.offline || !queue) rethrow;
-      _markOffline();
-      final saved = _saveLocal(method, path, query: query, body: body);
-      return saved ?? <String, dynamic>{};
-    }
+    final saved = _saveLocal(method, path, query: query, body: body);
+    unawaited(sync());
+    return saved ?? <String, dynamic>{};
   }
 
   Future<void> prefetch() async {
@@ -405,7 +385,7 @@ class Api {
     if (!usesLocalDb || session.token == null || _syncing) return;
     _timer ??= Timer.periodic(const Duration(seconds: 45), (_) => sync());
     _syncing = true;
-    _publish(uploading: _store.pendingCount() > 0);
+    _publish();
     try {
       try {
         final refreshed = await refresh();
@@ -421,10 +401,7 @@ class Api {
           await session.drop();
           return;
         }
-        if (error.offline) {
-          _markOffline();
-          return;
-        }
+        if (error.offline) _markOffline();
       }
       if (prefetchFirst) await prefetch();
       final uploaded = await _flush();
@@ -449,27 +426,44 @@ class Api {
 
   Future<dynamic> _read(String path, [Map<String, dynamic>? query]) async {
     final key = _cacheKey(path, query);
-    final cached = usesLocalDb ? _store.read(key) : null;
-    if (usesLocalDb && _waiting && cached != null) return cached;
+    if (!usesLocalDb) return _network('GET', path, query: query);
+    final cached = _store.read(key);
+    if (cached != null) {
+      unawaited(_refreshKey(key, path, query));
+      return cached;
+    }
     try {
-      final data = await _network('GET', path, query: query).timeout(const Duration(seconds: 12), onTimeout: () {
-        throw ApiException('Cannot reach the JoelFinance server. Saved changes stay on this device until the server can be reached.', offline: true);
-      });
-      _markOnline();
-      if (usesLocalDb) {
-        _store.write(key, data);
-        for (final change in _store.pending()) {
-          _overlay(change);
-        }
-        return _store.read(key) ?? data;
-      }
-      return data;
+      final data = await _network('GET', path, query: query);
+      _rememberFresh(key, data);
+      return _store.read(key) ?? data;
     } on ApiException catch (error) {
-      if (error.offline && cached != null) {
+      if (error.offline) {
         _markOffline();
-        return cached;
+        throw ApiException('This page is not on this device yet. Sign in once while online so JoelFinance can save it here.', offline: true);
       }
       rethrow;
+    }
+  }
+
+  Future<void> _refreshKey(String key, String path, Map<String, dynamic>? query) async {
+    if (!_refreshing.add(key)) return;
+    try {
+      final data = await _network('GET', path, query: query).timeout(const Duration(seconds: 20), onTimeout: () {
+        throw ApiException('Cannot reach the JoelFinance server. Saved changes stay on this device until the server can be reached.', offline: true);
+      });
+      _rememberFresh(key, data);
+      _markOnline();
+    } on ApiException catch (error) {
+      if (error.offline) _markOffline();
+    } finally {
+      _refreshing.remove(key);
+    }
+  }
+
+  void _rememberFresh(String key, dynamic data) {
+    _store.write(key, data);
+    for (final change in _store.pending()) {
+      _overlay(change);
     }
   }
 
@@ -484,9 +478,28 @@ class Api {
     final item = _optimistic(method, path, body, localId);
     final skip = method == 'DELETE' && (path.contains('/income/transactions/') || path.contains('/expenses/transactions/'));
     _store.enqueue(method: method, path: path, query: query == null ? null : jsonEncode(_query(query)), body: body == null ? null : jsonEncode(body), localId: localId);
-    _store.merge(method, path, item, remove: method == 'DELETE' && !skip);
+    final remove = method == 'DELETE' && !skip;
+    _store.merge(method, path, item, remove: remove);
+    _storeDetail(method, path, item, remove: remove);
     _publish();
     return item;
+  }
+
+  void _storeDetail(String method, String path, Map<String, dynamic> item, {required bool remove}) {
+    final id = item['id']?.toString();
+    if (id == null) return;
+    final key = 'GET ${_collection(method, path)}/$id';
+    if (remove) {
+      _store.remove(key);
+      return;
+    }
+    final existing = _store.read(key);
+    if (existing is Map) {
+      final merged = {...Map<String, dynamic>.from(existing), ...item};
+      _store.write(key, merged);
+    } else {
+      _store.write(key, item);
+    }
   }
 
   Map<String, dynamic> _optimistic(String method, String path, Map<String, dynamic>? body, String? localId) {
@@ -532,31 +545,6 @@ class Api {
     return true;
   }
 
-  Future<void> _refreshMatching(String method, String path) async {
-    final collection = _collection(method, path);
-    for (final entry in _store.entries()) {
-      if (!entry.key.startsWith('GET ')) continue;
-      final stored = entry.key.substring(4).split('?').first;
-      if (stored != collection) continue;
-      final target = entry.key.substring(4);
-      final split = target.split('?');
-      final query = <String, dynamic>{};
-      if (split.length > 1 && split[1].isNotEmpty) {
-        for (final part in split[1].split('&')) {
-          final pair = part.split('=');
-          if (pair.length == 2) query[pair[0]] = Uri.decodeQueryComponent(pair[1]);
-        }
-      }
-      try {
-        final data = await _network('GET', split.first, query: query);
-        _store.write(entry.key, data);
-      } catch (_) {}
-    }
-    for (final change in _store.pending()) {
-      _overlay(change);
-    }
-  }
-
   Future<void> _refreshCached() async {
     final recent = DateTime.now().millisecondsSinceEpoch - 15000;
     for (final entry in _store.entries()) {
@@ -573,7 +561,7 @@ class Api {
       }
       try {
         final data = await _network('GET', path, query: query);
-        _store.write(entry.key, data);
+        _rememberFresh(entry.key, data);
       } catch (_) {}
     }
   }

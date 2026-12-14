@@ -173,17 +173,20 @@ class _IncomeScreenState extends ConsumerState<IncomeScreen> {
               : Column(
                   children: [
                     for (final source in sources)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(source['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text('${source['frequency']} · next ${prettyDate(source['nextDate'])}'),
-                        trailing: Wrap(
-                          spacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            MoneyText(source['amount'], currency: source['currency']?.toString() ?? currency),
-                            StatusChip(source['status']?.toString() ?? 'ACTIVE'),
-                            PopupMenuButton<String>(
+                            Text(source['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('${source['frequency']} · next ${prettyDate(source['nextDate'])}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                            Wrap(
+                              spacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                MoneyText(source['amount'], currency: source['currency']?.toString() ?? currency),
+                                StatusChip(source['status']?.toString() ?? 'ACTIVE'),
+                                PopupMenuButton<String>(
                               onSelected: (action) async {
                                 if (action == 'stop') {
                                   final ok = await confirmAction(context, 'Stop this income schedule?');
@@ -199,6 +202,8 @@ class _IncomeScreenState extends ConsumerState<IncomeScreen> {
                                 PopupMenuItem(value: 'PAUSED', child: Text('Pause')),
                                 PopupMenuItem(value: 'TERMINATED', child: Text('Terminate')),
                                 PopupMenuItem(value: 'stop', child: Text('Delete')),
+                              ],
+                            ),
                               ],
                             ),
                           ],

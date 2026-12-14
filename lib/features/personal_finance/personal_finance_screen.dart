@@ -112,15 +112,21 @@ class _PersonalFinanceScreenState extends ConsumerState<PersonalFinanceScreen> {
           children: [
             LedgerTable(rows: rows, currency: currency),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
                 Text('Income ${money(ledger['totalIncome'], currency: currency)} · Expenses ${money(ledger['totalExpense'], currency: currency)}'),
-                const Spacer(),
-                IconButton(onPressed: page == 0 ? null : () { page -= 1; load(); }, icon: const Icon(Icons.chevron_left_rounded)),
-                Text('${page + 1}'),
-                IconButton(
-                  onPressed: rows.length < 20 ? null : () { page += 1; load(); },
-                  icon: const Icon(Icons.chevron_right_rounded),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(onPressed: page == 0 ? null : () { page -= 1; load(); }, icon: const Icon(Icons.chevron_left_rounded)),
+                    Text('${page + 1}'),
+                    IconButton(
+                      onPressed: rows.length < 20 ? null : () { page += 1; load(); },
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
                 ),
               ],
             ),

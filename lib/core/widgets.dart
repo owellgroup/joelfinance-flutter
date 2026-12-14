@@ -197,12 +197,19 @@ class SectionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
-                if (trailing != null) trailing!,
-              ],
-            ),
+            if (trailing == null)
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))
+            else if (isMobile(context)) ...[
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              const SizedBox(height: 8),
+              trailing!,
+            ] else
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                  trailing!,
+                ],
+              ),
             const SizedBox(height: 12),
             child,
           ],
@@ -315,6 +322,11 @@ class ResponsiveGrid extends StatelessWidget {
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       final columns = width >= 1100 ? 3 : width >= 680 ? 2 : 1;
+      if (columns == 1) {
+        return Column(
+          children: [for (final child in children) Padding(padding: const EdgeInsets.only(bottom: 12), child: child)],
+        );
+      }
       return GridView.count(
         crossAxisCount: columns,
         shrinkWrap: true,
@@ -345,17 +357,28 @@ class LedgerTable extends StatelessWidget {
           for (final row in rows)
             Card(
               margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
+              child: InkWell(
                 onTap: onTap == null ? null : () => onTap!(row),
-                title: Text(row['description']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${prettyDate(row['date'])} · ${row['category'] ?? ''}'),
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    MoneyText(asDouble(row['income']) > 0 ? row['income'] : -asDouble(row['expense']), currency: row['currency']?.toString() ?? currency, signed: true),
-                    StatusChip(row['status']?.toString() ?? ''),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(row['description']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      Text('${prettyDate(row['date'])} · ${row['category'] ?? ''}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          MoneyText(asDouble(row['income']) > 0 ? row['income'] : -asDouble(row['expense']), currency: row['currency']?.toString() ?? currency, signed: true),
+                          StatusChip(row['status']?.toString() ?? ''),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
