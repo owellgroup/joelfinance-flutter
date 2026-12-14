@@ -3,7 +3,7 @@ WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
 RUN flutter pub get
 COPY . .
-ARG API_BASE_URL=https://api.owellgraphics.com
+ARG API_BASE_URL=https://joelfinance-backend.onrender.com
 RUN flutter build web --release --dart-define=API_BASE_URL=$API_BASE_URL
 
 FROM nginx:1.27-alpine

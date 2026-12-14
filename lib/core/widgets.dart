@@ -4,12 +4,17 @@ import 'format.dart';
 import 'theme.dart';
 
 class BrandLogo extends StatelessWidget {
-  const BrandLogo({super.key, this.height = 36});
+  const BrandLogo({super.key, this.height = 72});
   final double height;
 
   @override
   Widget build(BuildContext context) {
-    return Image.asset('assets/branding/logo.png', height: height, fit: BoxFit.contain);
+    return Image.asset(
+      'assets/branding/logo.png',
+      height: height,
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stack) => Text('JoelFinance', style: TextStyle(fontSize: height * 0.42, fontWeight: FontWeight.w800, color: AppColors.orange)),
+    );
   }
 }
 
@@ -20,13 +25,15 @@ class AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(16),
-        child: Image.asset('assets/branding/icon.png', width: 48, height: 48),
+    return FilledButton.icon(
+      onPressed: onPressed,
+      icon: Image.asset(
+        'assets/branding/icon.png',
+        width: 22,
+        height: 22,
+        errorBuilder: (context, error, stack) => const Icon(Icons.add_rounded, color: Colors.white),
       ),
+      label: Text(tooltip),
     );
   }
 }
@@ -41,22 +48,18 @@ class PageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(subtitle!, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65))),
-                ],
-              ],
-            ),
-          ),
-          if (action != null) action!,
+          Text(title, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(subtitle!, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65))),
+          ],
+          if (action != null) ...[
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerLeft, child: action!),
+          ],
         ],
       ),
     );

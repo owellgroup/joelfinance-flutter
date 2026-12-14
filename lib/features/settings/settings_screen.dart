@@ -17,14 +17,16 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool loading = true;
   String? error;
-  String theme = 'SYSTEM';
+  String theme = 'LIGHT';
   String currency = 'NAD';
   bool autoConfirm = false;
   bool compact = false;
   final name = TextEditingController();
   final currentPassword = TextEditingController();
   final nextPassword = TextEditingController();
+  final confirmPassword = TextEditingController();
   List<Map<String, dynamic>> notes = [];
+  List<Map<String, dynamic>> admins = [];
   int unread = 0;
 
   @override
@@ -42,21 +44,108 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final api = ref.read(apiProvider);
       final settings = await api.settings();
       final notifications = await api.notifications();
+      List<Map<String, dynamic>> people = [];
+      try {
+        people = await api.admins();
+      } catch (_) {}
       if (!mounted) return;
       name.text = settings['displayName']?.toString() ?? '';
       setState(() {
-        theme = settings['theme']?.toString() ?? 'SYSTEM';
+        theme = settings['theme']?.toString() == 'DARK' ? 'DARK' : 'LIGHT';
         currency = settings['currency']?.toString() ?? 'NAD';
         autoConfirm = settings['autoConfirmIncome'] == true;
         compact = settings['compactTables'] == true;
         notes = asList(notifications['items']);
         unread = (notifications['unread'] as num?)?.toInt() ?? 0;
+        admins = people;
       });
     } on ApiException catch (failure) {
       if (mounted) setState(() => error = failure.message);
     } finally {
       if (mounted) setState(() => loading = false);
     }
+  }
+
+  Future<void> _addAdmin() async {
+    final email = TextEditingController();
+    final name = TextEditingController();
+    final password = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    await showAppForm(
+      context,
+      title: 'Add admin',
+      child: Form(
+        key: formKey,
+        child: Column(
+          children: [
+            AppField(controller: name, label: 'Full name', requiredField: true),
+            AppField(controller: email, label: 'Email', requiredField: true),
+            AppField(controller: password, label: 'Password', requiredField: true, obscure: true, hint: 'At least 8 characters'),
+            SubmitBar(label: 'Add admin', onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              if (password.text.length < 8) {
+                toast(context, 'Use at least 8 characters.', error: true);
+                return;
+              }
+              final ok = await runAction(context, () => ref.read(apiProvider).createAdmin({
+                'email': email.text.trim(),
+                'fullName': name.text.trim(),
+                'password': password.text,
+              }), success: 'Admin added');
+              if (!ok || !mounted) return;
+              Navigator.pop(context);
+              load();
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editAdmin(Map<String, dynamic> admin) async {
+    final name = TextEditingController(text: admin['fullName']?.toString() ?? '');
+    final password = TextEditingController();
+    var enabled = admin['enabled'] != false;
+    final formKey = GlobalKey<FormState>();
+    await showAppForm(
+      context,
+      title: 'Edit admin',
+      child: Form(
+        key: formKey,
+        child: StatefulBuilder(builder: (context, setLocal) {
+          return Column(
+            children: [
+              AppField(controller: name, label: 'Full name', requiredField: true),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Account enabled'), value: enabled, onChanged: admin['self'] == true ? null : (value) => setLocal(() => enabled = value)),
+              AppField(controller: password, label: 'New password', obscure: true, hint: 'Leave blank to keep the current password'),
+              SubmitBar(label: 'Save admin', onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                if (password.text.isNotEmpty && password.text.length < 8) {
+                  toast(context, 'Use at least 8 characters.', error: true);
+                  return;
+                }
+                final ok = await runAction(context, () async {
+                  await ref.read(apiProvider).updateAdmin(admin['id'].toString(), {'fullName': name.text.trim(), 'enabled': enabled});
+                  if (password.text.isNotEmpty) {
+                    await ref.read(apiProvider).resetAdminPassword(admin['id'].toString(), password.text);
+                  }
+                }, success: 'Admin updated');
+                if (!ok || !context.mounted) return;
+                Navigator.pop(context);
+                load();
+              }),
+            ],
+          );
+        }),
+      ),
+    );
+  }
+
+  Future<void> _removeAdmin(Map<String, dynamic> admin) async {
+    final ok = await confirmAction(context, 'Remove ${admin['email']}? Accounts with finance records should be disabled instead.');
+    if (!ok || !mounted) return;
+    final removed = await runAction(context, () => ref.read(apiProvider).deleteAdmin(admin['id'].toString()), success: 'Admin removed');
+    if (removed) load();
   }
 
   Future<void> save() async {
@@ -90,7 +179,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           child: Column(
             children: [
               AppField(controller: name, label: 'Display name'),
-              ChoiceField(label: 'Theme', value: theme, options: const [('SYSTEM', 'Match device'), ('LIGHT', 'Light'), ('DARK', 'Dark')], onChanged: (value) => setState(() => theme = value)),
+              ChoiceField(label: 'Theme', value: theme, options: const [('LIGHT', 'White'), ('DARK', 'Dark')], onChanged: (value) => setState(() => theme = value)),
               ChoiceField(label: 'Currency', value: currency, options: const [('NAD', 'Namibia dollar'), ('USD', 'US dollar'), ('ZAR', 'South African rand'), ('EUR', 'Euro')], onChanged: (value) => setState(() => currency = value)),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Auto-confirm income'), subtitle: const Text('New schedules can still override this.'), value: autoConfirm, onChanged: (value) => setState(() => autoConfirm = value)),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compact tables'), value: compact, onChanged: (value) => setState(() => compact = value)),
@@ -100,11 +189,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
         SectionCard(
-          title: 'Password',
+          title: 'Change password',
           child: Column(
             children: [
+              const Align(alignment: Alignment.centerLeft, child: Text('Update the password for the account you are signed in with.')),
+              const SizedBox(height: 12),
               AppField(controller: currentPassword, label: 'Current password', requiredField: true, obscure: true),
               AppField(controller: nextPassword, label: 'New password', requiredField: true, hint: 'At least 8 characters', obscure: true),
+              AppField(controller: confirmPassword, label: 'Confirm new password', requiredField: true, obscure: true),
               SubmitBar(
                 label: 'Change password',
                 onPressed: () async {
@@ -112,15 +204,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     toast(context, 'Use at least 8 characters.', error: true);
                     return;
                   }
+                  if (nextPassword.text != confirmPassword.text) {
+                    toast(context, 'The new passwords do not match.', error: true);
+                    return;
+                  }
                   final ok = await runAction(context, () => ref.read(apiProvider).changePassword(currentPassword.text, nextPassword.text), success: 'Password updated');
                   if (ok) {
                     currentPassword.clear();
                     nextPassword.clear();
+                    confirmPassword.clear();
                   }
                 },
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: 'Administrators',
+          trailing: TextButton(onPressed: _addAdmin, child: const Text('Add admin')),
+          child: admins.isEmpty
+              ? const Text('Administrators you add can sign in and manage JoelFinance.')
+              : Column(
+                  children: [
+                    for (final admin in admins)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(admin['fullName']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              Text('${admin['email'] ?? ''}${admin['enabled'] == true ? '' : ' · disabled'}'),
+                              Wrap(
+                                children: [
+                                  TextButton(onPressed: () => _editAdmin(admin), child: const Text('Edit')),
+                                  if (admin['self'] != true) TextButton(onPressed: () => _removeAdmin(admin), child: const Text('Remove')),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
         ),
         const SizedBox(height: 12),
         SectionCard(

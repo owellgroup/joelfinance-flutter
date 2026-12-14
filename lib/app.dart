@@ -160,7 +160,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final tablet = width >= 720 && width < 1100;
     final body = Column(
       children: [
-        _TopBar(unread: unread, onBell: () => context.go('/settings')),
+        _TopBar(unread: unread, onBell: () => context.go('/settings'), onTheme: _toggleTheme),
         Expanded(child: Padding(padding: EdgeInsets.fromLTRB(desktop ? 24 : 12, 8, desktop ? 24 : 12, 12), child: widget.child)),
       ],
     );
@@ -198,6 +198,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
+  Future<void> _toggleTheme() async {
+    final session = ref.read(sessionProvider);
+    final next = session.theme == 'DARK' ? 'LIGHT' : 'DARK';
+    session.applyTheme(next);
+    try {
+      await ref.read(apiProvider).saveSettings({'theme': next});
+    } catch (_) {}
+  }
+
   int _bottomIndex(String location) {
     if (location == '/') return 0;
     if (location.startsWith('/personal') || location == '/income' || location == '/expenses' || location == '/budgets' || location == '/savings') return 1;
@@ -208,9 +217,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.unread, required this.onBell});
+  const _TopBar({required this.unread, required this.onBell, required this.onTheme});
   final int unread;
   final VoidCallback onBell;
+  final VoidCallback onTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -222,8 +232,13 @@ class _TopBar extends StatelessWidget {
         child: Row(
           children: [
             if (mobile) Builder(builder: (context) => IconButton(onPressed: () => Scaffold.of(context).openDrawer(), icon: const Icon(Icons.menu_rounded))),
-            if (mobile) const BrandLogo(height: 28),
+            if (mobile) const BrandLogo(height: 48),
             const Spacer(),
+            IconButton(
+              tooltip: Theme.of(context).brightness == Brightness.dark ? 'White theme' : 'Dark theme',
+              onPressed: onTheme,
+              icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, color: AppColors.orange),
+            ),
             IconButton(
               tooltip: 'Notifications',
               onPressed: onBell,
@@ -252,7 +267,7 @@ class _SideNav extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: extended ? const BrandLogo(height: 32) : Image.asset('assets/branding/icon.png', width: 42, height: 42),
+              child: extended ? const BrandLogo(height: 78) : Image.asset('assets/branding/icon.png', width: 56, height: 56, errorBuilder: (context, error, stack) => const Icon(Icons.account_balance_wallet_rounded, color: AppColors.orange, size: 40)),
             ),
             Expanded(
               child: ListView(

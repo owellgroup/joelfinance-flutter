@@ -11,6 +11,11 @@ class Session extends ChangeNotifier {
 
   String get theme => user['theme']?.toString() ?? 'SYSTEM';
 
+  void applyTheme(String next) {
+    user = {...user, 'theme': next};
+    notifyListeners();
+  }
+
   Future<void> bootstrap(Api client) async {
     api = client;
     try {

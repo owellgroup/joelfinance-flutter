@@ -129,6 +129,34 @@ class _ProjectDashboardScreenState extends ConsumerState<ProjectDashboardScreen>
           },
         ),
         const SizedBox(height: 12),
+        if (projects.isEmpty)
+          const EmptyView(title: 'No projects yet', message: 'Use New project to create the first one.')
+        else
+          Column(
+            children: [
+              for (final item in projects)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text('${item['category'] ?? 'No category'} · ${(item['status'] ?? '').toString().replaceAll('_', ' ')} · ${item['priority'] ?? ''}'),
+                        Text('Deadline ${item['deadline'] == null ? 'not set' : prettyDate(item['deadline'])} · ${percent(item['progressPercent'])}'),
+                        Wrap(
+                          children: [
+                            TextButton(onPressed: () => openProjectForm(context, ref.read(apiProvider), existing: item, onSaved: load), child: const Text('Edit')),
+                            TextButton(onPressed: () => context.go('/projects/workspace/${item['id']}'), child: const Text('Open')),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         DataBoard(
           columns: const ['Project', 'Category', 'Status', 'Priority', 'Deadline', 'Progress', 'Budget', 'Spent'],
           rows: [

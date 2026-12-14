@@ -17,7 +17,7 @@ class ApiException implements Exception {
 class Api {
   Api(this.session) {
     dio = Dio(BaseOptions(
-      baseUrl: const String.fromEnvironment('API_BASE_URL', defaultValue: 'http://localhost:8080'),
+      baseUrl: const String.fromEnvironment('API_BASE_URL', defaultValue: 'https://joelfinance-backend.onrender.com'),
       connectTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 40),
       headers: {'Content-Type': 'application/json'},
@@ -213,6 +213,12 @@ class Api {
   Future<void> changePassword(String currentPassword, String newPassword) {
     return _void('/api/settings/password', body: {'currentPassword': currentPassword, 'newPassword': newPassword}, method: 'PUT');
   }
+
+  Future<List<Map<String, dynamic>>> admins() async => asList(await _send(() => dio.get('/api/admins')));
+  Future<Map<String, dynamic>> createAdmin(Map<String, dynamic> body) => _map('/api/admins', null, body, true);
+  Future<Map<String, dynamic>> updateAdmin(String id, Map<String, dynamic> body) => _map('/api/admins/$id', null, body, false, true);
+  Future<void> resetAdminPassword(String id, String password) => _void('/api/admins/$id/password', body: {'password': password}, method: 'PUT');
+  Future<void> deleteAdmin(String id) => _void('/api/admins/$id', method: 'DELETE');
 
   Future<Map<String, dynamic>> notifications() => _map('/api/notifications');
   Future<void> readAllNotifications() => _void('/api/notifications/read-all');

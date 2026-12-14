@@ -60,12 +60,13 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
               title: project['name']?.toString() ?? 'Project',
               subtitle: project['category']?.toString() ?? '',
               action: Wrap(
-                spacing: 4,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  IconButton(
-                    tooltip: 'Edit',
+                  FilledButton.icon(
                     onPressed: () => openProjectForm(context, ref.read(apiProvider), existing: project, onSaved: load),
                     icon: const Icon(Icons.edit_rounded),
+                    label: const Text('Edit project'),
                   ),
                   IconButton(
                     tooltip: project['archived'] == true ? 'Restore' : 'Archive',
