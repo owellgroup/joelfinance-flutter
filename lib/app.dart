@@ -176,7 +176,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
     return Scaffold(
       key: _scaffoldKey,
-      drawer: Drawer(child: _SideNav(extended: true, current: current, inDrawer: true)),
+      drawer: Drawer(
+        backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.black : Colors.white,
+        child: _SideNav(extended: true, current: current, inDrawer: true),
+      ),
       body: body,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _bottomIndex(location),
@@ -259,9 +262,13 @@ class _SideNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: inDrawer ? null : (extended ? 248 : 84),
-      color: AppColors.black,
+      decoration: BoxDecoration(
+        color: dark ? AppColors.black : Colors.white,
+        border: Border(right: BorderSide(color: dark ? Colors.white10 : const Color(0xFFE8E8E8))),
+      ),
       child: SafeArea(
         child: Column(
           children: [
@@ -293,6 +300,9 @@ class _NavTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final idle = dark ? Colors.white70 : AppColors.black;
+    final iconColor = selected ? Colors.white : (item.color == AppColors.black ? idle : item.color);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       child: Material(
@@ -308,10 +318,10 @@ class _NavTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             child: Row(
               children: [
-                Icon(item.icon, color: selected ? Colors.white : item.color, size: 22),
+                Icon(item.icon, color: iconColor, size: 22),
                 if (extended) ...[
                   const SizedBox(width: 12),
-                  Expanded(child: Text(item.label, style: TextStyle(color: selected ? Colors.white : Colors.white70, fontWeight: FontWeight.w600))),
+                  Expanded(child: Text(item.label, style: TextStyle(color: selected ? Colors.white : idle, fontWeight: FontWeight.w600))),
                 ],
               ],
             ),
