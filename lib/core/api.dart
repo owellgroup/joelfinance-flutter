@@ -14,9 +14,11 @@ import 'local_store_factory.dart';
 import 'session.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message, {this.needsLogin = false});
+  ApiException(this.message, {this.needsLogin = false, this.offline = false, this.statusCode});
   final String message;
   final bool needsLogin;
+  final bool offline;
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -77,8 +79,9 @@ class Api {
   final Session session;
   final LocalStore _store = createStore();
   late final Dio dio;
-  Timer? _timer;
+  Timer? _timer; // Holds the upload timer so it is not discarded.
   bool _syncing = false;
+  bool _waiting = false;
   String? _syncNote;
   DateTime? _probedAt;
   bool _online = false;
@@ -330,26 +333,43 @@ class Api {
   Future<Map<String, dynamic>> _map(String path, [Map<String, dynamic>? query, Map<String, dynamic>? body, bool post = false, bool put = false, bool local = true]) async {
     if (!post && !put) return asMap(await _read(path, query));
     final method = put ? 'PUT' : 'POST';
-    if (!local || !usesLocalDb) return asMap(await _network(method, path, query: query, body: body));
-    final saved = _saveLocal(method, path, query: query, body: body);
-    unawaited(sync());
-    return asMap(saved ?? {});
+    return asMap(await _write(method, path, query: query, body: body, queue: local));
   }
 
   Future<void> _void(String path, {Map<String, dynamic>? body, String method = 'POST', bool local = true}) async {
-    if (!local || !usesLocalDb) {
-      await _network(method, path, body: body);
-      return;
-    }
-    _saveLocal(method, path, body: body);
-    unawaited(sync());
+    await _write(method, path, body: body, queue: local);
   }
 
   Future<Map<String, dynamic>> _patch(String path, Map<String, dynamic> body) async {
-    if (!usesLocalDb) return asMap(await _network('PATCH', path, body: body));
-    final saved = _saveLocal('PATCH', path, body: body);
-    unawaited(sync());
-    return asMap(saved ?? {});
+    return asMap(await _write('PATCH', path, body: body));
+  }
+
+  Future<dynamic> _write(String method, String path, {Map<String, dynamic>? query, Map<String, dynamic>? body, bool queue = true}) async {
+    if (!usesLocalDb || !queue) return _network(method, path, query: query, body: body);
+    final existingId = method == 'POST' ? null : _resourceId(path);
+    if (existingId != null && _store.pending().any((item) => item.localId == existingId)) {
+      final saved = _saveLocal(method, path, query: query, body: body);
+      unawaited(sync());
+      return saved ?? <String, dynamic>{};
+    }
+    try {
+      final data = await _network(method, path, query: query, body: body);
+      _markOnline();
+      if (data is Map) {
+        final saved = Map<String, dynamic>.from(data);
+        _store.merge(method, path, saved);
+        final id = saved['id']?.toString();
+        if (id != null) _store.write('GET ${_collection(method, path)}/$id', saved);
+      }
+      await _refreshMatching(method, path);
+      if (_store.pendingCount() > 0) unawaited(sync());
+      return data ?? <String, dynamic>{};
+    } on ApiException catch (error) {
+      if (!error.offline || !queue) rethrow;
+      _markOffline();
+      final saved = _saveLocal(method, path, query: query, body: body);
+      return saved ?? <String, dynamic>{};
+    }
   }
 
   Future<void> prefetch() async {
@@ -382,11 +402,11 @@ class Api {
   }
 
   Future<void> sync({bool prefetchFirst = false}) async {
-    if (!usesLocalDb || session.token == null || _syncing || _timer == null) return;
+    if (!usesLocalDb || session.token == null || _syncing) return;
+    _timer ??= Timer.periodic(const Duration(seconds: 45), (_) => sync());
     _syncing = true;
-    _publish(uploading: true);
+    _publish(uploading: _store.pendingCount() > 0);
     try {
-      if (!await online(force: true)) return;
       try {
         final refreshed = await refresh();
         final token = refreshed['token']?.toString();
@@ -394,10 +414,15 @@ class Api {
         final user = session.asUser(refreshed['user']);
         if (user.isNotEmpty) session.user = user;
         await rememberSession();
+        _markOnline();
       } on ApiException catch (error) {
         if (error.needsLogin) {
           await forgetDevice();
           await session.drop();
+          return;
+        }
+        if (error.offline) {
+          _markOffline();
           return;
         }
       }
@@ -414,33 +439,38 @@ class Api {
     if (kIsWeb) return true;
     if (!force && _probedAt != null && DateTime.now().difference(_probedAt!) < const Duration(seconds: 10)) return _online;
     try {
-      await dio.get('/api/health', options: Options(extra: {'skipAuth': true, 'retried': true}, receiveTimeout: const Duration(seconds: 2), sendTimeout: const Duration(seconds: 2))).timeout(const Duration(seconds: 3));
-      _online = true;
+      await dio.get('/api/health', options: Options(extra: {'skipAuth': true, 'retried': true}, receiveTimeout: const Duration(seconds: 12), sendTimeout: const Duration(seconds: 12))).timeout(const Duration(seconds: 12));
+      _markOnline();
     } catch (_) {
-      _online = false;
+      _markOffline();
     }
-    _probedAt = DateTime.now();
     return _online;
   }
 
   Future<dynamic> _read(String path, [Map<String, dynamic>? query]) async {
     final key = _cacheKey(path, query);
-    if (usesLocalDb) {
-      final cached = _store.read(key);
-      if (cached != null) return cached;
-      if (!await online()) {
-        throw ApiException('This page is not on this device yet. Sign in once while online so JoelFinance can save it here.');
+    final cached = usesLocalDb ? _store.read(key) : null;
+    if (usesLocalDb && _waiting && cached != null) return cached;
+    try {
+      final data = await _network('GET', path, query: query).timeout(const Duration(seconds: 12), onTimeout: () {
+        throw ApiException('Cannot reach the JoelFinance server. Saved changes stay on this device until the server can be reached.', offline: true);
+      });
+      _markOnline();
+      if (usesLocalDb) {
+        _store.write(key, data);
+        for (final change in _store.pending()) {
+          _overlay(change);
+        }
+        return _store.read(key) ?? data;
       }
-    }
-    final data = await _network('GET', path, query: query);
-    if (usesLocalDb) {
-      _store.write(key, data);
-      for (final change in _store.pending()) {
-        _overlay(change);
+      return data;
+    } on ApiException catch (error) {
+      if (error.offline && cached != null) {
+        _markOffline();
+        return cached;
       }
-      return _store.read(key) ?? data;
+      rethrow;
     }
-    return data;
   }
 
   Map<String, dynamic>? _saveLocal(String method, String path, {Map<String, dynamic>? query, Map<String, dynamic>? body}) {
@@ -484,11 +514,47 @@ class Api {
         _syncNote = null;
       } on ApiException catch (error) {
         if (error.needsLogin) rethrow;
+        if (error.offline) {
+          _markOffline();
+          return false;
+        }
+        final rejected = error.statusCode != null && error.statusCode! >= 400 && error.statusCode! < 500;
+        if (rejected) {
+          _store.complete(change.id);
+          _syncNote = error.message;
+          continue;
+        }
         _syncNote = error.message;
         return false;
       }
     }
+    _markOnline();
     return true;
+  }
+
+  Future<void> _refreshMatching(String method, String path) async {
+    final collection = _collection(method, path);
+    for (final entry in _store.entries()) {
+      if (!entry.key.startsWith('GET ')) continue;
+      final stored = entry.key.substring(4).split('?').first;
+      if (stored != collection) continue;
+      final target = entry.key.substring(4);
+      final split = target.split('?');
+      final query = <String, dynamic>{};
+      if (split.length > 1 && split[1].isNotEmpty) {
+        for (final part in split[1].split('&')) {
+          final pair = part.split('=');
+          if (pair.length == 2) query[pair[0]] = Uri.decodeQueryComponent(pair[1]);
+        }
+      }
+      try {
+        final data = await _network('GET', split.first, query: query);
+        _store.write(entry.key, data);
+      } catch (_) {}
+    }
+    for (final change in _store.pending()) {
+      _overlay(change);
+    }
   }
 
   Future<void> _refreshCached() async {
@@ -530,8 +596,33 @@ class Api {
     });
   }
 
+  void _markOnline() {
+    _online = true;
+    _waiting = false;
+    _probedAt = DateTime.now();
+  }
+
+  void _markOffline() {
+    _online = false;
+    _waiting = true;
+    _probedAt = DateTime.now();
+  }
+
   void _publish({bool uploading = false}) {
-    session.showSync(_store.pendingCount(), uploading: uploading, note: _syncNote);
+    final pending = usesLocalDb ? _store.pendingCount() : 0;
+    session.showSync(pending, uploading: uploading && pending > 0, note: _syncNote, waiting: _waiting && pending > 0);
+  }
+
+  String _collection(String method, String path) {
+    final parts = path.split('/').where((part) => part.isNotEmpty).toList();
+    const actions = {'confirm', 'pay', 'status', 'archive', 'read', 'read-all', 'priority', 'progress'};
+    if (parts.isNotEmpty && actions.contains(parts.last)) {
+      parts.removeLast();
+      if (parts.isNotEmpty) parts.removeLast();
+    } else if (method != 'POST' && parts.isNotEmpty) {
+      parts.removeLast();
+    }
+    return '/${parts.join('/')}';
   }
 
   String _cacheKey(String path, Map<String, dynamic>? query) {
@@ -582,7 +673,8 @@ class Api {
     try {
       return _payload(await call());
     } on DioException catch (error) {
-      throw ApiException(_message(error), needsLogin: error.response?.statusCode == 401 && !error.requestOptions.path.contains('/api/auth/login'));
+      final offline = error.type == DioExceptionType.connectionError || error.type == DioExceptionType.connectionTimeout || error.type == DioExceptionType.receiveTimeout || error.type == DioExceptionType.sendTimeout;
+      throw ApiException(_message(error), needsLogin: error.response?.statusCode == 401 && !error.requestOptions.path.contains('/api/auth/login'), offline: offline, statusCode: error.response?.statusCode);
     }
   }
 
@@ -590,7 +682,7 @@ class Api {
     final data = error.response?.data;
     if (data is Map && data['message'] != null) return data['message'].toString();
     if (error.type == DioExceptionType.connectionError || error.type == DioExceptionType.connectionTimeout || error.type == DioExceptionType.receiveTimeout || error.type == DioExceptionType.sendTimeout) {
-      return 'Cannot reach the JoelFinance server. Saved changes stay on this device until the internet is back.';
+      return 'Cannot reach the JoelFinance server. Saved changes stay on this device until the server can be reached.';
     }
     return 'Something went wrong. Please try again.';
   }

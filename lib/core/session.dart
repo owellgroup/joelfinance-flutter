@@ -11,6 +11,7 @@ class Session extends ChangeNotifier {
   bool loaded = false;
   int pendingUploads = 0;
   bool uploading = false;
+  bool waitingToUpload = false;
   String? syncNote;
   Api? api;
 
@@ -22,9 +23,10 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  void showSync(int pending, {bool uploading = false, String? note}) {
+  void showSync(int pending, {bool uploading = false, String? note, bool waiting = false}) {
     pendingUploads = pending;
     this.uploading = uploading;
+    waitingToUpload = waiting;
     syncNote = note;
     notifyListeners();
   }

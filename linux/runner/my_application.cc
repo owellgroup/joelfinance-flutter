@@ -19,6 +19,7 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  gtk_window_set_default_icon_name("joelfinance");
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -34,6 +35,14 @@ static void my_application_activate(GApplication* application) {
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
   gtk_window_set_title(window, "JoelFinance");
+  gtk_window_set_icon_name(window, "joelfinance");
+  g_autoptr(GError) icon_error = nullptr;
+  g_autoptr(GdkPixbuf) icon = gdk_pixbuf_new_from_file(
+      "/usr/share/icons/hicolor/256x256/apps/joelfinance.png", &icon_error);
+  if (icon != nullptr) {
+    gtk_window_set_icon(window, icon);
+    gtk_window_set_default_icon(icon);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

@@ -176,16 +176,16 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
     final body = Column(
       children: [
         _TopBar(unread: unread, onBell: () => context.go('/settings'), onTheme: _toggleTheme),
-        if (pending > 0 || (note != null && note.isNotEmpty))
+        if (session.uploading || session.waitingToUpload || (note != null && note.isNotEmpty))
           Material(
-            color: pending > 0 ? AppColors.lightOrange : const Color(0xFFFFE4E4),
+            color: session.waitingToUpload ? AppColors.lightOrange : session.uploading ? AppColors.lightOrange : const Color(0xFFFFE4E4),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
                 session.uploading
                     ? 'Uploading $pending saved change${pending == 1 ? '' : 's'}...'
-                    : pending > 0
-                        ? 'Saved on this device. $pending change${pending == 1 ? '' : 's'} will upload when the internet is back.'
+                    : session.waitingToUpload
+                        ? 'Saved on this device. $pending change${pending == 1 ? '' : 's'} will upload when the JoelFinance server can be reached.'
                         : note ?? '',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
