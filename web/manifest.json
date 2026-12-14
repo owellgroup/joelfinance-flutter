@@ -1,0 +1,19 @@
+{
+    "name": "JoelFinance",
+    "short_name": "JoelFinance",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#111111",
+    "theme_color": "#FF8A00",
+    "description": "Personal finance and forex management.",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "favicon.png",
+            "sizes": "800x800",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
+}

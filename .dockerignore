@@ -1,0 +1,9 @@
+.build
+.dart_tool
+.idea
+*.iml
+.env
+linux/flutter/ephemeral
+windows/flutter/ephemeral
+macos/Flutter/ephemeral
+android/.gradle
