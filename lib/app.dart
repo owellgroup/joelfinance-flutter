@@ -131,14 +131,26 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver {
   int unread = 0;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadNotes();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) ref.read(apiProvider).sync();
   }
 
   Future<void> _loadNotes() async {
@@ -158,9 +170,27 @@ class _AppShellState extends ConsumerState<AppShell> {
     final width = MediaQuery.sizeOf(context).width;
     final desktop = width >= 1100;
     final tablet = width >= 720 && width < 1100;
+    final session = ref.watch(sessionProvider);
+    final pending = session.pendingUploads;
+    final note = session.syncNote;
     final body = Column(
       children: [
         _TopBar(unread: unread, onBell: () => context.go('/settings'), onTheme: _toggleTheme),
+        if (pending > 0 || (note != null && note.isNotEmpty))
+          Material(
+            color: pending > 0 ? AppColors.lightOrange : const Color(0xFFFFE4E4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                session.uploading
+                    ? 'Uploading $pending saved change${pending == 1 ? '' : 's'}...'
+                    : pending > 0
+                        ? 'Saved on this device. $pending change${pending == 1 ? '' : 's'} will upload when the internet is back.'
+                        : note ?? '',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
         Expanded(child: Padding(padding: EdgeInsets.fromLTRB(desktop ? 24 : 12, 8, desktop ? 24 : 12, 12), child: widget.child)),
       ],
     );

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
@@ -5,11 +9,14 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'format.dart';
+import 'local_store.dart';
+import 'local_store_factory.dart';
 import 'session.dart';
 
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.needsLogin = false});
   final String message;
+  final bool needsLogin;
   @override
   String toString() => message;
 }
@@ -47,9 +54,9 @@ class Api {
             request.headers['Authorization'] = 'Bearer ${session.token}';
             final response = await dio.fetch(request);
             return handler.resolve(response);
-          } catch (_) {
-            await session.drop();
-          }
+          } on ApiException catch (error) {
+            if (error.needsLogin) await session.drop();
+          } catch (_) {}
         }
         handler.next(error);
       },
@@ -61,10 +68,36 @@ class Api {
     final directory = await getApplicationSupportDirectory();
     final jar = PersistCookieJar(storage: FileStorage('${directory.path}/cookies'));
     dio.interceptors.insert(0, CookieManager(jar));
+    try {
+      await _store.open();
+    } catch (_) {}
+    _timer = Timer.periodic(const Duration(seconds: 45), (_) => sync());
   }
 
   final Session session;
+  final LocalStore _store = createStore();
   late final Dio dio;
+  Timer? _timer;
+  bool _syncing = false;
+  String? _syncNote;
+  DateTime? _probedAt;
+  bool _online = false;
+
+  bool get usesLocalDb => !kIsWeb && _store.ready;
+
+  SavedSession? savedSession() => usesLocalDb ? _store.loadSession() : null;
+
+  Future<void> rememberSession() async {
+    final token = session.token;
+    if (!usesLocalDb || token == null || token.isEmpty) return;
+    _store.saveSession(token, session.user);
+    if (session.user.isNotEmpty) _store.write('GET /api/auth/me', session.user);
+  }
+
+  Future<void> forgetDevice() async {
+    if (usesLocalDb) _store.clear();
+    _publish();
+  }
 
   Future<Map<String, dynamic>> login(String email, String password) async {
     return asMap(await _send(() => dio.post('/api/auth/login', data: {'email': email, 'password': password}, options: Options(extra: {'skipAuth': true}))));
@@ -75,16 +108,34 @@ class Api {
       final response = await dio.post('/api/auth/refresh', options: Options(extra: {'skipAuth': true, 'retried': true}));
       return asMap(_payload(response));
     } on DioException catch (error) {
-      throw ApiException(_message(error));
+      throw ApiException(_message(error), needsLogin: error.response?.statusCode == 401);
     }
   }
 
-  Future<void> keepSession() => _void('/api/auth/session');
+  Future<void> keepSession() => _void('/api/auth/session', local: false);
 
-  Future<Map<String, dynamic>> me() async => asMap(await _send(() => dio.get('/api/auth/me')));
+  Future<Map<String, dynamic>> me() async {
+    if (usesLocalDb && !await online()) {
+      final cached = _store.read('GET /api/auth/me');
+      if (cached is Map) return Map<String, dynamic>.from(cached);
+      if (session.user.isNotEmpty) return Map<String, dynamic>.from(session.user);
+    }
+    try {
+      final data = asMap(await _send(() => dio.get('/api/auth/me')));
+      if (usesLocalDb) _store.write('GET /api/auth/me', data);
+      return data;
+    } catch (error) {
+      final cached = usesLocalDb ? _store.read('GET /api/auth/me') : null;
+      if (cached is Map) return Map<String, dynamic>.from(cached);
+      if (session.user.isNotEmpty) return Map<String, dynamic>.from(session.user);
+      rethrow;
+    }
+  }
 
   Future<void> logout() async {
-    await _send(() => dio.post('/api/auth/logout'));
+    try {
+      await _send(() => dio.post('/api/auth/logout'));
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>> dashboard({String preset = 'THIS_MONTH', String? from, String? to, String? accountId}) {
@@ -132,7 +183,7 @@ class Api {
   Future<Map<String, dynamic>> spendPocket(Map<String, dynamic> body) => _map('/api/pocket-money/transactions', null, body, true);
   Future<void> deletePocket(String id) => _void('/api/pocket-money/transactions/$id', method: 'DELETE');
 
-  Future<List<Map<String, dynamic>>> savings() async => asList(await _send(() => dio.get('/api/savings')));
+  Future<List<Map<String, dynamic>>> savings() async => asList(await _read('/api/savings'));
   Future<Map<String, dynamic>> createGoal(Map<String, dynamic> body) => _map('/api/savings/goals', null, body, true);
   Future<Map<String, dynamic>> updateGoal(String id, Map<String, dynamic> body) => _map('/api/savings/goals/$id', null, body, false, true);
   Future<void> deleteGoal(String id) => _void('/api/savings/goals/$id', method: 'DELETE');
@@ -144,12 +195,12 @@ class Api {
   Future<void> readNotification(String id) => _void('/api/notifications/$id/read');
 
   Future<List<Map<String, dynamic>>> budgets({int? year, int? month}) async {
-    return asList(await _send(() => dio.get('/api/budgets', queryParameters: _query({'year': year, 'month': month}))));
+    return asList(await _read('/api/budgets', {'year': year, 'month': month}));
   }
 
   Future<Map<String, dynamic>> saveBudget(Map<String, dynamic> body) => _map('/api/budgets', null, body, true);
 
-  Future<List<Map<String, dynamic>>> forexAccounts() async => asList(await _send(() => dio.get('/api/forex/accounts')));
+  Future<List<Map<String, dynamic>>> forexAccounts() async => asList(await _read('/api/forex/accounts'));
   Future<Map<String, dynamic>> createForex(Map<String, dynamic> body) => _map('/api/forex/accounts', null, body, true);
   Future<Map<String, dynamic>> updateForex(String id, Map<String, dynamic> body) => _map('/api/forex/accounts/$id', null, body, false, true);
   Future<Map<String, dynamic>> forexOverview({String? accountId, String preset = 'THIS_MONTH', String? from, String? to}) {
@@ -157,11 +208,11 @@ class Api {
   }
 
   Future<List<Map<String, dynamic>>> journal({required String accountId, String preset = 'THIS_MONTH', String? from, String? to}) async {
-    return asList(await _send(() => dio.get('/api/forex/journal', queryParameters: _query({'accountId': accountId, 'preset': preset, 'from': from, 'to': to}))));
+    return asList(await _read('/api/forex/journal', {'accountId': accountId, 'preset': preset, 'from': from, 'to': to}));
   }
 
   Future<double> opening({required String accountId, required String date}) async {
-    final data = asMap(await _send(() => dio.get('/api/forex/journal/opening', queryParameters: {'accountId': accountId, 'date': date})));
+    final data = asMap(await _read('/api/forex/journal/opening', {'accountId': accountId, 'date': date}));
     return asDouble(data['openingBalance']);
   }
 
@@ -171,25 +222,25 @@ class Api {
   Future<Map<String, dynamic>> addForexTxn(Map<String, dynamic> body) => _map('/api/forex/transactions', null, body, true);
   Future<void> transfer(Map<String, dynamic> body) => _void('/api/forex/transfers', body: body);
   Future<List<Map<String, dynamic>>> milestones(String accountId) async {
-    return asList(await _send(() => dio.get('/api/forex/milestones', queryParameters: {'accountId': accountId})));
+    return asList(await _read('/api/forex/milestones', {'accountId': accountId}));
   }
 
   Future<Map<String, dynamic>> addMilestone(String accountId, Map<String, dynamic> body) {
     return _map('/api/forex/milestones', {'accountId': accountId}, body, true);
   }
 
-  Future<Map<String, dynamic>> projection(Map<String, dynamic> body) => _map('/api/forex/projections/calculate', null, body, true);
+  Future<Map<String, dynamic>> projection(Map<String, dynamic> body) => _map('/api/forex/projections/calculate', null, body, true, false, false);
   Future<List<Map<String, dynamic>>> presets(String accountId) async {
-    return asList(await _send(() => dio.get('/api/forex/projections/presets', queryParameters: {'accountId': accountId})));
+    return asList(await _read('/api/forex/projections/presets', {'accountId': accountId}));
   }
 
   Future<List<Map<String, dynamic>>> savedProjections(String accountId) async {
-    return asList(await _send(() => dio.get('/api/forex/projections', queryParameters: {'accountId': accountId})));
+    return asList(await _read('/api/forex/projections', {'accountId': accountId}));
   }
 
   Future<Map<String, dynamic>> allocateProfit(Map<String, dynamic> body) => _map('/api/forex/allocations', null, body, true);
   Future<List<Map<String, dynamic>>> allocations(String accountId) async {
-    return asList(await _send(() => dio.get('/api/forex/allocations', queryParameters: {'accountId': accountId})));
+    return asList(await _read('/api/forex/allocations', {'accountId': accountId}));
   }
 
   Future<Map<String, dynamic>> report(String module, {String? report, String? accountId, String preset = 'THIS_MONTH', String? from, String? to}) {
@@ -211,10 +262,10 @@ class Api {
   Future<Map<String, dynamic>> settings() => _map('/api/settings');
   Future<Map<String, dynamic>> saveSettings(Map<String, dynamic> body) => _map('/api/settings', null, body, false, true);
   Future<void> changePassword(String currentPassword, String newPassword) {
-    return _void('/api/settings/password', body: {'currentPassword': currentPassword, 'newPassword': newPassword}, method: 'PUT');
+    return _void('/api/settings/password', body: {'currentPassword': currentPassword, 'newPassword': newPassword}, method: 'PUT', local: false);
   }
 
-  Future<List<Map<String, dynamic>>> admins() async => asList(await _send(() => dio.get('/api/admins')));
+  Future<List<Map<String, dynamic>>> admins() async => asList(await _read('/api/admins'));
   Future<Map<String, dynamic>> createAdmin(Map<String, dynamic> body) => _map('/api/admins', null, body, true);
   Future<Map<String, dynamic>> updateAdmin(String id, Map<String, dynamic> body) => _map('/api/admins/$id', null, body, false, true);
   Future<void> resetAdminPassword(String id, String password) => _void('/api/admins/$id/password', body: {'password': password}, method: 'PUT');
@@ -224,28 +275,28 @@ class Api {
   Future<void> readAllNotifications() => _void('/api/notifications/read-all');
 
   Future<Map<String, dynamic>> projectDashboard() => _map('/api/projects/dashboard');
-  Future<List<Map<String, dynamic>>> projects({String? q, String? status}) async => asList(await _send(() => dio.get('/api/projects', queryParameters: _query({'q': q, 'status': status}))));
+  Future<List<Map<String, dynamic>>> projects({String? q, String? status}) async => asList(await _read('/api/projects', {'q': q, 'status': status}));
   Future<Map<String, dynamic>> project(String id) => _map('/api/projects/$id');
   Future<Map<String, dynamic>> saveProject(Map<String, dynamic> body, {String? id}) => id == null ? _map('/api/projects', null, body, true) : _map('/api/projects/$id', null, body, false, true);
   Future<void> deleteProject(String id) => _void('/api/projects/$id', method: 'DELETE');
   Future<Map<String, dynamic>> projectStatus(String id, String status) => _patch('/api/projects/$id/status', {'status': status});
   Future<Map<String, dynamic>> archiveProject(String id, bool archived) => _patch('/api/projects/$id/archive', {'archived': archived});
-  Future<List<Map<String, dynamic>>> projectCategories() async => asList(await _send(() => dio.get('/api/projects/categories')));
+  Future<List<Map<String, dynamic>>> projectCategories() async => asList(await _read('/api/projects/categories'));
   Future<Map<String, dynamic>> addProjectCategory(String name) => _map('/api/projects/categories', null, {'name': name}, true);
   Future<Map<String, dynamic>> projectSearch(String q) => _map('/api/projects/search', {'q': q});
-  Future<List<Map<String, dynamic>>> projectCalendar(String from, String to) async => asList(await _send(() => dio.get('/api/projects/calendar', queryParameters: {'from': from, 'to': to})));
+  Future<List<Map<String, dynamic>>> projectCalendar(String from, String to) async => asList(await _read('/api/projects/calendar', {'from': from, 'to': to}));
   Future<Map<String, dynamic>> projectAnalytics({String? projectId}) => _map('/api/projects/analytics', {'projectId': projectId});
-  Future<List<Map<String, dynamic>>> projectMilestones(String projectId) async => asList(await _send(() => dio.get('/api/projects/$projectId/milestones')));
+  Future<List<Map<String, dynamic>>> projectMilestones(String projectId) async => asList(await _read('/api/projects/$projectId/milestones'));
   Future<Map<String, dynamic>> saveProjectMilestone(String projectId, Map<String, dynamic> body, {String? id}) => id == null ? _map('/api/projects/$projectId/milestones', null, body, true) : _map('/api/milestones/$id', null, body, false, true);
   Future<void> deleteProjectMilestone(String id) => _void('/api/milestones/$id', method: 'DELETE');
-  Future<List<Map<String, dynamic>>> projectExpenses(String projectId) async => asList(await _send(() => dio.get('/api/projects/$projectId/expenses')));
+  Future<List<Map<String, dynamic>>> projectExpenses(String projectId) async => asList(await _read('/api/projects/$projectId/expenses'));
   Future<Map<String, dynamic>> saveProjectExpense(String projectId, Map<String, dynamic> body, {String? id}) => id == null ? _map('/api/projects/$projectId/expenses', null, body, true) : _map('/api/project-expenses/$id', null, body, false, true);
   Future<void> deleteProjectExpense(String id) => _void('/api/project-expenses/$id', method: 'DELETE');
-  Future<List<Map<String, dynamic>>> projectNotes(String projectId) async => asList(await _send(() => dio.get('/api/projects/$projectId/notes')));
+  Future<List<Map<String, dynamic>>> projectNotes(String projectId) async => asList(await _read('/api/projects/$projectId/notes'));
   Future<Map<String, dynamic>> saveProjectNote(String projectId, Map<String, dynamic> body, {String? id}) => id == null ? _map('/api/projects/$projectId/notes', null, body, true) : _map('/api/project-notes/$id', null, body, false, true);
   Future<void> deleteProjectNote(String id) => _void('/api/project-notes/$id', method: 'DELETE');
-  Future<List<Map<String, dynamic>>> projectActivities(String projectId) async => asList(await _send(() => dio.get('/api/projects/$projectId/activities')));
-  Future<List<Map<String, dynamic>>> projectFiles(String projectId) async => asList(await _send(() => dio.get('/api/projects/$projectId/attachments')));
+  Future<List<Map<String, dynamic>>> projectActivities(String projectId) async => asList(await _read('/api/projects/$projectId/activities'));
+  Future<List<Map<String, dynamic>>> projectFiles(String projectId) async => asList(await _read('/api/projects/$projectId/attachments'));
   Future<Map<String, dynamic>> uploadProjectFile(String projectId, List<int> bytes, String filename, {String? taskId}) async {
     final form = FormData.fromMap({
       'file': MultipartFile.fromBytes(bytes, filename: filename),
@@ -276,26 +327,237 @@ class Api {
   Future<void> readProjectNotice(String id) => _patch('/api/project-notifications/$id/read', {}).then((_) {});
   Future<void> readProjectNotices() => _patch('/api/project-notifications/read-all', {}).then((_) {});
 
-  Future<Map<String, dynamic>> _map(String path, [Map<String, dynamic>? query, Map<String, dynamic>? body, bool post = false, bool put = false]) async {
-    return asMap(await _send(() {
-      final params = _query(query ?? {});
-      if (put) return dio.put(path, queryParameters: params, data: body);
-      if (post) return dio.post(path, queryParameters: params, data: body);
-      return dio.get(path, queryParameters: params);
-    }));
+  Future<Map<String, dynamic>> _map(String path, [Map<String, dynamic>? query, Map<String, dynamic>? body, bool post = false, bool put = false, bool local = true]) async {
+    if (!post && !put) return asMap(await _read(path, query));
+    final method = put ? 'PUT' : 'POST';
+    if (!local || !usesLocalDb) return asMap(await _network(method, path, query: query, body: body));
+    final saved = _saveLocal(method, path, query: query, body: body);
+    unawaited(sync());
+    return asMap(saved ?? {});
   }
 
-  Future<void> _void(String path, {Map<String, dynamic>? body, String method = 'POST'}) async {
-    await _send(() {
-      if (method == 'DELETE') return dio.delete(path);
-      if (method == 'PUT') return dio.put(path, data: body);
-      if (method == 'PATCH') return dio.patch(path, data: body);
-      return dio.post(path, data: body);
-    });
+  Future<void> _void(String path, {Map<String, dynamic>? body, String method = 'POST', bool local = true}) async {
+    if (!local || !usesLocalDb) {
+      await _network(method, path, body: body);
+      return;
+    }
+    _saveLocal(method, path, body: body);
+    unawaited(sync());
   }
 
   Future<Map<String, dynamic>> _patch(String path, Map<String, dynamic> body) async {
-    return asMap(await _send(() => dio.patch(path, data: body)));
+    if (!usesLocalDb) return asMap(await _network('PATCH', path, body: body));
+    final saved = _saveLocal('PATCH', path, body: body);
+    unawaited(sync());
+    return asMap(saved ?? {});
+  }
+
+  Future<void> prefetch() async {
+    if (!usesLocalDb) return;
+    final calls = <Future<void> Function()>[
+      () async => settings(),
+      () async => profile(),
+      () async => dashboard(),
+      () async => financeOverview(),
+      () async => income(),
+      () async => expenses(),
+      () async => savings(),
+      () async => budgets(),
+      () async => pocket(),
+      () async => forexAccounts(),
+      () async => notifications(),
+      () async => projects(),
+      () async => projectDashboard(),
+      () async => projectCategories(),
+      () async => admins(),
+      () async => tasks(),
+    ];
+    for (var i = 0; i < calls.length; i += 4) {
+      await Future.wait(calls.skip(i).take(4).map((call) async {
+        try {
+          await call();
+        } catch (_) {}
+      }));
+    }
+  }
+
+  Future<void> sync({bool prefetchFirst = false}) async {
+    if (!usesLocalDb || session.token == null || _syncing || _timer == null) return;
+    _syncing = true;
+    _publish(uploading: true);
+    try {
+      if (!await online(force: true)) return;
+      try {
+        final refreshed = await refresh();
+        final token = refreshed['token']?.toString();
+        if (token != null && token.isNotEmpty) session.token = token;
+        final user = session.asUser(refreshed['user']);
+        if (user.isNotEmpty) session.user = user;
+        await rememberSession();
+      } on ApiException catch (error) {
+        if (error.needsLogin) {
+          await forgetDevice();
+          await session.drop();
+          return;
+        }
+      }
+      if (prefetchFirst) await prefetch();
+      final uploaded = await _flush();
+      if (uploaded) await _refreshCached();
+    } finally {
+      _syncing = false;
+      _publish();
+    }
+  }
+
+  Future<bool> online({bool force = false}) async {
+    if (kIsWeb) return true;
+    if (!force && _probedAt != null && DateTime.now().difference(_probedAt!) < const Duration(seconds: 10)) return _online;
+    try {
+      await dio.get('/api/health', options: Options(extra: {'skipAuth': true, 'retried': true}, receiveTimeout: const Duration(seconds: 2), sendTimeout: const Duration(seconds: 2))).timeout(const Duration(seconds: 3));
+      _online = true;
+    } catch (_) {
+      _online = false;
+    }
+    _probedAt = DateTime.now();
+    return _online;
+  }
+
+  Future<dynamic> _read(String path, [Map<String, dynamic>? query]) async {
+    final key = _cacheKey(path, query);
+    if (usesLocalDb) {
+      final cached = _store.read(key);
+      if (cached != null) return cached;
+      if (!await online()) {
+        throw ApiException('This page is not on this device yet. Sign in once while online so JoelFinance can save it here.');
+      }
+    }
+    final data = await _network('GET', path, query: query);
+    if (usesLocalDb) {
+      _store.write(key, data);
+      for (final change in _store.pending()) {
+        _overlay(change);
+      }
+      return _store.read(key) ?? data;
+    }
+    return data;
+  }
+
+  Map<String, dynamic>? _saveLocal(String method, String path, {Map<String, dynamic>? query, Map<String, dynamic>? body}) {
+    final idInPath = _resourceId(path);
+    if (method == 'DELETE' && idInPath != null && _store.cancelCreate(idInPath)) {
+      _store.merge(method, path, {'id': idInPath}, remove: true);
+      _publish();
+      return {'id': idInPath};
+    }
+    final localId = method == 'POST' ? _localId() : null;
+    final item = _optimistic(method, path, body, localId);
+    final skip = method == 'DELETE' && (path.contains('/income/transactions/') || path.contains('/expenses/transactions/'));
+    _store.enqueue(method: method, path: path, query: query == null ? null : jsonEncode(_query(query)), body: body == null ? null : jsonEncode(body), localId: localId);
+    _store.merge(method, path, item, remove: method == 'DELETE' && !skip);
+    _publish();
+    return item;
+  }
+
+  Map<String, dynamic> _optimistic(String method, String path, Map<String, dynamic>? body, String? localId) {
+    final id = method == 'POST' ? localId : _resourceId(path);
+    final item = <String, dynamic>{...?body, if (id != null) 'id': id, 'pendingSync': true};
+    if (path.endsWith('/confirm')) item['status'] = 'RECEIVED';
+    if (path.endsWith('/pay')) item['status'] = 'PAID';
+    if (method == 'DELETE' && (path.contains('/income/transactions/') || path.contains('/expenses/transactions/'))) item['status'] = 'SKIPPED';
+    if (path.endsWith('/archive') && body?['archived'] == true) item['status'] = 'ARCHIVED';
+    return item;
+  }
+
+  Future<bool> _flush() async {
+    for (final change in _store.pending()) {
+      try {
+        final query = change.query == null ? null : Map<String, dynamic>.from(jsonDecode(change.query!) as Map);
+        final body = change.body == null ? null : jsonDecode(change.body!);
+        final data = await _network(change.method, change.path, query: query, body: body);
+        _store.complete(change.id);
+        if (change.localId != null && data is Map && data['id'] != null) {
+          _store.rewrite(change.localId!, data['id'].toString(), Map<String, dynamic>.from(data));
+        } else if (data is Map) {
+          _store.merge(change.method, change.path, Map<String, dynamic>.from(data));
+        }
+        _syncNote = null;
+      } on ApiException catch (error) {
+        if (error.needsLogin) rethrow;
+        _syncNote = error.message;
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _refreshCached() async {
+    final recent = DateTime.now().millisecondsSinceEpoch - 15000;
+    for (final entry in _store.entries()) {
+      if (entry.updatedAt > recent || !entry.key.startsWith('GET ')) continue;
+      final target = entry.key.substring(4);
+      final split = target.split('?');
+      final path = split.first;
+      final query = <String, dynamic>{};
+      if (split.length > 1 && split[1].isNotEmpty) {
+        for (final part in split[1].split('&')) {
+          final pair = part.split('=');
+          if (pair.length == 2) query[pair[0]] = pair[1];
+        }
+      }
+      try {
+        final data = await _network('GET', path, query: query);
+        _store.write(entry.key, data);
+      } catch (_) {}
+    }
+  }
+
+  void _overlay(PendingChange change) {
+    final body = change.body == null ? null : Map<String, dynamic>.from(jsonDecode(change.body!) as Map);
+    final item = _optimistic(change.method, change.path, body, change.localId);
+    final skip = change.method == 'DELETE' && (change.path.contains('/income/transactions/') || change.path.contains('/expenses/transactions/'));
+    _store.merge(change.method, change.path, item, remove: change.method == 'DELETE' && !skip);
+  }
+
+  Future<dynamic> _network(String method, String path, {Map<String, dynamic>? query, Object? body}) {
+    final params = _query(query ?? {});
+    return _send(() {
+      if (method == 'GET') return dio.get(path, queryParameters: params);
+      if (method == 'DELETE') return dio.delete(path, queryParameters: params);
+      if (method == 'PUT') return dio.put(path, queryParameters: params, data: body);
+      if (method == 'PATCH') return dio.patch(path, queryParameters: params, data: body);
+      return dio.post(path, queryParameters: params, data: body);
+    });
+  }
+
+  void _publish({bool uploading = false}) {
+    session.showSync(_store.pendingCount(), uploading: uploading, note: _syncNote);
+  }
+
+  String _cacheKey(String path, Map<String, dynamic>? query) {
+    final cleaned = _query(query ?? {});
+    final keys = cleaned.keys.toList()..sort();
+    if (keys.isEmpty) return 'GET $path';
+    return 'GET $path?${keys.map((key) => '$key=${cleaned[key]}').join('&')}';
+  }
+
+  String? _resourceId(String path) {
+    final parts = path.split('/').where((part) => part.isNotEmpty).toList();
+    const actions = {'confirm', 'pay', 'status', 'archive', 'read', 'read-all', 'priority', 'progress'};
+    if (parts.isEmpty) return null;
+    if (actions.contains(parts.last)) {
+      return parts.length > 1 ? parts[parts.length - 2] : null;
+    }
+    return parts.last;
+  }
+
+  String _localId() {
+    final rand = Random.secure();
+    final bytes = List<int>.generate(16, (_) => rand.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((part) => part.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   Future<List<int>> _bytes(String path, [Map<String, dynamic>? query]) async {
@@ -320,19 +582,15 @@ class Api {
     try {
       return _payload(await call());
     } on DioException catch (error) {
-      final path = error.requestOptions.path;
-      if (error.response?.statusCode == 401 && session.token != null && !path.contains('/api/auth/login') && !path.contains('/api/auth/refresh')) {
-        await session.drop();
-      }
-      throw ApiException(_message(error));
+      throw ApiException(_message(error), needsLogin: error.response?.statusCode == 401 && !error.requestOptions.path.contains('/api/auth/login'));
     }
   }
 
   String _message(DioException error) {
     final data = error.response?.data;
     if (data is Map && data['message'] != null) return data['message'].toString();
-    if (error.type == DioExceptionType.connectionError || error.type == DioExceptionType.connectionTimeout) {
-      return 'Cannot reach the JoelFinance server. Check that the API is running.';
+    if (error.type == DioExceptionType.connectionError || error.type == DioExceptionType.connectionTimeout || error.type == DioExceptionType.receiveTimeout || error.type == DioExceptionType.sendTimeout) {
+      return 'Cannot reach the JoelFinance server. Saved changes stay on this device until the internet is back.';
     }
     return 'Something went wrong. Please try again.';
   }
