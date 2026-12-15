@@ -713,7 +713,7 @@ Future<void> setTaskStatus(BuildContext context, Api api, Map<String, dynamic> t
 }
 
 Future<void> pickAndUpload(BuildContext context, Api api, String projectId, {String? taskId, required VoidCallback onSaved}) async {
-  final picked = await FilePicker.pickFiles(withData: true, type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'zip']);
+  final picked = await FilePicker.platform.pickFiles(withData: true, type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'zip']);
   final file = picked?.files.single;
   if (file == null || file.bytes == null) return;
   if (!context.mounted) return;
