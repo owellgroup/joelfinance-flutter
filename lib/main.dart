@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,7 +12,7 @@ Future<void> main() async {
   final session = Session();
   final api = Api(session);
   await api.prepare();
-  await session.bootstrap(api);
+  session.restoreLocal(api);
   runApp(ProviderScope(
     overrides: [
       sessionProvider.overrideWith((ref) => session),
@@ -18,4 +20,5 @@ Future<void> main() async {
     ],
     child: JoelFinanceApp(session: session),
   ));
+  unawaited(session.connect());
 }

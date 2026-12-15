@@ -73,7 +73,15 @@ class Api {
     try {
       await _store.open();
     } catch (_) {}
-    _timer = Timer.periodic(const Duration(seconds: 45), (_) => sync());
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) => sync());
+  }
+
+  Timer? _later;
+
+  // Back up a little after the last change, so many quick edits upload together.
+  void _backupSoon() {
+    _later?.cancel();
+    _later = Timer(const Duration(seconds: 30), () => sync());
   }
 
   final Session session;
@@ -82,7 +90,6 @@ class Api {
   Timer? _timer; // Holds the upload timer so it is not discarded.
   bool _syncing = false;
   bool _waiting = false;
-  final Set<String> _refreshing = {};
   String? _syncNote;
   DateTime? _probedAt;
   bool _online = false;
@@ -348,7 +355,7 @@ class Api {
   Future<dynamic> _write(String method, String path, {Map<String, dynamic>? query, Map<String, dynamic>? body, bool queue = true}) async {
     if (!usesLocalDb || !queue) return _network(method, path, query: query, body: body);
     final saved = _saveLocal(method, path, query: query, body: body);
-    unawaited(sync());
+    _backupSoon();
     return saved ?? <String, dynamic>{};
   }
 
@@ -383,7 +390,7 @@ class Api {
 
   Future<void> sync({bool prefetchFirst = false}) async {
     if (!usesLocalDb || session.token == null || _syncing) return;
-    _timer ??= Timer.periodic(const Duration(seconds: 45), (_) => sync());
+    _timer ??= Timer.periodic(const Duration(minutes: 5), (_) => sync());
     _syncing = true;
     _publish();
     try {
@@ -428,10 +435,7 @@ class Api {
     final key = _cacheKey(path, query);
     if (!usesLocalDb) return _network('GET', path, query: query);
     final cached = _store.read(key);
-    if (cached != null) {
-      unawaited(_refreshKey(key, path, query));
-      return cached;
-    }
+    if (cached != null) return cached;
     try {
       final data = await _network('GET', path, query: query);
       _rememberFresh(key, data);
@@ -442,21 +446,6 @@ class Api {
         throw ApiException('This page is not on this device yet. Sign in once while online so JoelFinance can save it here.', offline: true);
       }
       rethrow;
-    }
-  }
-
-  Future<void> _refreshKey(String key, String path, Map<String, dynamic>? query) async {
-    if (!_refreshing.add(key)) return;
-    try {
-      final data = await _network('GET', path, query: query).timeout(const Duration(seconds: 20), onTimeout: () {
-        throw ApiException('Cannot reach the JoelFinance server. Saved changes stay on this device until the server can be reached.', offline: true);
-      });
-      _rememberFresh(key, data);
-      _markOnline();
-    } on ApiException catch (error) {
-      if (error.offline) _markOffline();
-    } finally {
-      _refreshing.remove(key);
     }
   }
 
@@ -562,6 +551,7 @@ class Api {
       try {
         final data = await _network('GET', path, query: query);
         _rememberFresh(entry.key, data);
+        await Future<void>.delayed(Duration.zero);
       } catch (_) {}
     }
   }

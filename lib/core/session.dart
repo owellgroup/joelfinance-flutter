@@ -24,6 +24,7 @@ class Session extends ChangeNotifier {
   }
 
   void showSync(int pending, {bool uploading = false, String? note, bool waiting = false}) {
+    if (pendingUploads == pending && this.uploading == uploading && waitingToUpload == waiting && syncNote == note) return;
     pendingUploads = pending;
     this.uploading = uploading;
     waitingToUpload = waiting;
@@ -31,34 +32,42 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> bootstrap(Api client) async {
+  void restoreLocal(Api client) {
     api = client;
     final saved = client.savedSession();
     if (saved != null) {
       token = saved.token;
       user = asUser(saved.user);
     }
-    if (await client.online()) {
-      try {
-        final result = await client.refresh();
-        token = result['token']?.toString();
-        user = asUser(result['user']);
-        await client.rememberSession();
-      } on ApiException catch (error) {
-        if (token == null) {
-          await _restoreLegacyToken(client);
-        } else if (error.needsLogin) {
-          await client.forgetDevice();
-          token = null;
-          user = {};
-        }
-      } catch (_) {
-        if (token == null) await _restoreLegacyToken(client);
-      }
-      if (token != null) unawaited(client.sync(prefetchFirst: saved == null));
-    }
     loaded = true;
-    notifyListeners();
+  }
+
+  Future<void> connect() async {
+    final client = api;
+    if (client == null) return;
+    if (token == null) await _restoreLegacyToken(client);
+    if (token == null) {
+      notifyListeners();
+      return;
+    }
+    final hadCache = client.savedSession() != null;
+    try {
+      final result = await client.refresh();
+      token = result['token']?.toString();
+      final nextUser = asUser(result['user']);
+      if (nextUser.isNotEmpty) user = nextUser;
+      await client.rememberSession();
+      notifyListeners();
+    } on ApiException catch (error) {
+      if (error.needsLogin) {
+        await client.forgetDevice();
+        token = null;
+        user = {};
+        notifyListeners();
+        return;
+      }
+    } catch (_) {}
+    if (token != null) unawaited(client.sync(prefetchFirst: !hadCache));
   }
 
   Future<void> _restoreLegacyToken(Api client) async {
@@ -86,7 +95,7 @@ class Session extends ChangeNotifier {
     await prefs.remove('token');
     await api!.rememberSession();
     notifyListeners();
-    await api!.prefetch();
+    unawaited(api!.prefetch());
     unawaited(api!.sync());
   }
 
