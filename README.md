@@ -5,7 +5,25 @@ The live API is `https://joelfinance-backend.onrender.com`.
 
 ## Deploy the web app to Cloudflare
 
-Cloudflare does not have Flutter installed, so build on your own machine and upload the result.
+The browser needs the **built** app (`build/web`), not the `web/` source folder. If the site shows
+`GET /flutter_bootstrap.js 404`, the `web/` folder was deployed: `flutter_bootstrap.js` only exists after
+`flutter build web`.
+
+### Option A: let Cloudflare build it from GitHub (recommended)
+
+Workers & Pages > your project > Settings > Build:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `bash cloudflare-build.sh` |
+| Deploy command (Workers) | `npx wrangler deploy` |
+| Output directory (Pages only) | `build/web` |
+| Root directory | leave empty (this repo is the Flutter app) |
+
+`cloudflare-build.sh` installs Flutter 3.35.7, builds the web app, and stops the deploy if the loader file is missing.
+`wrangler.jsonc` serves `build/web` and falls back to `index.html` for any path.
+
+### Option B: build on your computer and upload
 
 ```
 flutter build web --release --no-web-resources-cdn
@@ -13,14 +31,12 @@ npx wrangler deploy
 ```
 
 - `--no-web-resources-cdn` puts the renderer (CanvasKit) and fonts inside `build/web`, so the page does not
-  depend on `gstatic.com`. A blocked or slow CDN is a common reason for a blank page.
-- `wrangler.jsonc` serves `build/web` and falls back to `index.html` for any path (single page app).
+  depend on `gstatic.com`.
 - `web/_headers` stops the browser from caching the loader files, so a new deploy shows up straight away.
-- If you use Cloudflare Pages instead, upload the `build/web` folder. No extra config is needed.
 
-If the page is blank:
+### If the page is blank
 
-1. The page now shows a "Loading..." screen. If it turns into "could not start", the message names the file that failed.
+1. The page shows a "Loading..." screen. If it turns into "could not start", the message names the file that failed.
 2. In the Cloudflare dashboard, turn off **Rocket Loader** and **Auto Minify** for the domain (Speed > Optimization).
    They rewrite the Flutter scripts and leave the page empty.
 3. Purge the Cloudflare cache after each deploy, and hard-reload the browser (Ctrl+Shift+R) once so the old
