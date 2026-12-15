@@ -41,8 +41,9 @@ npx wrangler deploy
    They rewrite the Flutter scripts and leave the page empty.
 3. Purge the Cloudflare cache after each deploy, and hard-reload the browser (Ctrl+Shift+R) once so the old
    service worker is replaced.
-4. On the Render backend set `CORS_ALLOWED_ORIGINS=https://your-domain`, `COOKIE_SECURE=true`,
-   `COOKIE_SAME_SITE=None`, otherwise sign-in is blocked by the browser.
+4. On the Render backend set
+   `CORS_ALLOWED_ORIGINS=https://myfinance.owellgraphics.com,https://finance.owellgraphics.com`,
+   `COOKIE_SECURE=true`, and `COOKIE_SAME_SITE=None`, otherwise sign-in is blocked by the browser.
 
 ## Android
 
