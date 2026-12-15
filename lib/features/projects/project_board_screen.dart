@@ -8,6 +8,7 @@ import '../../core/forms.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'project_shared.dart';
+import 'project_ui.dart';
 
 class ProjectBoardScreen extends ConsumerStatefulWidget {
   const ProjectBoardScreen({super.key});
@@ -105,7 +106,14 @@ class _ProjectBoardScreenState extends ConsumerState<ProjectBoardScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text('${column.$2} (${items.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                Row(
+                                  children: [
+                                    Icon(Icons.circle, size: 10, color: taskStatusColor(column.$1)),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: Text(column.$2, style: const TextStyle(fontWeight: FontWeight.w800))),
+                                    Pill('${items.length}', taskStatusColor(column.$1)),
+                                  ],
+                                ),
                                 const SizedBox(height: 8),
                                 Expanded(
                                   child: ListView(
@@ -159,18 +167,35 @@ class _Card extends StatelessWidget {
             children: [
               Text(task['title']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text(task['projectName']?.toString() ?? 'No project', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-              const SizedBox(height: 6),
               Row(
                 children: [
-                  Expanded(child: Text(task['dueDate'] == null ? 'No due date' : prettyDate(task['dueDate']), style: const TextStyle(fontSize: 12))),
-                  if (onStatus != null)
-                    PopupMenuButton<String>(
-                      tooltip: 'Change status',
-                      onSelected: onStatus,
-                      itemBuilder: (context) => [for (final item in taskStatuses) PopupMenuItem(value: item.$1, child: Text(item.$2))],
-                      child: const Icon(Icons.more_horiz_rounded, size: 18),
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: hexColor(task['projectColor'], AppColors.muted), shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(task['projectName']?.toString() ?? 'No project', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TaskStatusMenu(status: task['status']?.toString() ?? '', onChanged: onStatus),
+                  Pill(optionLabel(taskPriorities, task['priority']?.toString() ?? ''), priorityColor(task['priority']?.toString() ?? '')),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.event_rounded, size: 14, color: task['overdue'] == true && task['status'] != 'COMPLETED' ? AppColors.red : AppColors.muted),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      task['dueDate'] == null ? 'No due date' : 'Due ${prettyDate(task['dueDate'])}',
+                      style: TextStyle(fontSize: 12, color: task['overdue'] == true && task['status'] != 'COMPLETED' ? AppColors.red : null),
                     ),
+                  ),
+                  Text(percent(task['progressPercent']), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                 ],
               ),
             ],

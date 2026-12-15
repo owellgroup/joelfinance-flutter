@@ -10,6 +10,7 @@ import '../../core/forms.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'project_shared.dart';
+import 'project_ui.dart';
 
 class ProjectDashboardScreen extends ConsumerStatefulWidget {
   const ProjectDashboardScreen({super.key});
@@ -63,8 +64,14 @@ class _ProjectDashboardScreenState extends ConsumerState<ProjectDashboardScreen>
     if (mounted) setState(() => search = result);
   }
 
+  Future<void> changeStatus(Map<String, dynamic> task, String next) async {
+    await setTaskStatus(context, ref.read(apiProvider), task, next);
+    if (mounted) load();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final attention = asList(data['attention']);
     return RemoteBody(
       loading: loading,
       error: error,
@@ -80,127 +87,154 @@ class _ProjectDashboardScreenState extends ConsumerState<ProjectDashboardScreen>
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Search projects, tasks, and notes'),
           onSubmitted: runSearch,
         ),
-        const SizedBox(height: 12),
-        if (search != null) _SearchResults(result: search!, onOpen: (id) => context.go('/projects/workspace/$id')),
-        ResponsiveGrid(children: [
-          StatCard(label: 'Projects', value: '${data['totalProjects'] ?? 0}', icon: Icons.account_tree_rounded, color: AppColors.orange),
-          StatCard(label: 'Active', value: '${data['activeProjects'] ?? 0}', icon: Icons.play_circle_rounded, color: AppColors.green),
-          StatCard(label: 'Completed', value: '${data['completedProjects'] ?? 0}', icon: Icons.check_circle_rounded, color: AppColors.blue),
-          StatCard(label: 'On hold', value: '${data['onHoldProjects'] ?? 0}', icon: Icons.pause_circle_rounded, color: AppColors.purple),
-          StatCard(label: 'Overdue projects', value: '${data['overdueProjects'] ?? 0}', icon: Icons.warning_rounded, color: AppColors.red),
-          StatCard(label: 'Open tasks', value: '${data['pendingTasks'] ?? 0}', icon: Icons.checklist_rounded, color: AppColors.black),
+        const SizedBox(height: 14),
+        if (search != null) ...[
+          _SearchResults(result: search!, onOpen: (id) => context.go('/projects/workspace/$id')),
+          const SizedBox(height: 14),
+        ],
+        StatStrip(tiles: [
+          StatTile(label: 'Projects', value: '${data['totalProjects'] ?? 0}', icon: Icons.account_tree_rounded, color: AppColors.orange),
+          StatTile(label: 'Active', value: '${data['activeProjects'] ?? 0}', icon: Icons.play_circle_rounded, color: AppColors.green),
+          StatTile(label: 'Completed', value: '${data['completedProjects'] ?? 0}', icon: Icons.check_circle_rounded, color: AppColors.blue),
+          StatTile(label: 'On hold', value: '${data['onHoldProjects'] ?? 0}', icon: Icons.pause_circle_rounded, color: AppColors.purple),
+          StatTile(label: 'Overdue', value: '${data['overdueProjects'] ?? 0}', icon: Icons.warning_rounded, color: AppColors.red),
+          StatTile(label: 'Open tasks', value: '${data['pendingTasks'] ?? 0}', icon: Icons.checklist_rounded, color: AppColors.black),
         ]),
-        const SizedBox(height: 12),
-        LayoutBuilder(builder: (context, constraints) {
-          final charts = [
-            ChartCard(title: 'Completion', child: NamedPie(slices: _counts(data['completion']))),
-            ChartCard(title: 'Task status', child: NamedPie(slices: _counts(data['taskStatus']))),
-            ChartCard(title: 'Priority', child: NamedPie(slices: _counts(data['priorities']))),
-          ];
-          if (constraints.maxWidth < 900) return Column(children: [for (final chart in charts) Padding(padding: const EdgeInsets.only(bottom: 12), child: chart)]);
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final chart in charts) Expanded(child: Padding(padding: const EdgeInsets.only(right: 8), child: chart))]);
-        }),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: Text('All projects', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
-            DropdownButton<String>(
-              value: status,
-              items: const [
-                DropdownMenuItem(value: '', child: Text('All statuses')),
-                DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
-                DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
-                DropdownMenuItem(value: 'ON_HOLD', child: Text('On hold')),
-                DropdownMenuItem(value: 'ARCHIVED', child: Text('Archived')),
-              ],
-              onChanged: (value) {
-                status = value ?? '';
-                load();
-              },
-            ),
-          ],
+        const SizedBox(height: 14),
+        CardWrap(minWidth: 280, children: [
+          ChartCard(title: 'Completion', child: NamedPie(slices: _counts(data['completion']))),
+          ChartCard(title: 'Task status', child: NamedPie(slices: _counts(data['taskStatus']))),
+          ChartCard(title: 'Priority', child: NamedPie(slices: _counts(data['priorities']))),
+        ]),
+        const SizedBox(height: 20),
+        Text('Projects (${projects.length})', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final item in const [('', 'All'), ('ACTIVE', 'Active'), ('COMPLETED', 'Completed'), ('ON_HOLD', 'On hold'), ('ARCHIVED', 'Archived')])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(item.$2),
+                    selected: status == item.$1,
+                    selectedColor: AppColors.orange,
+                    labelStyle: TextStyle(color: status == item.$1 ? Colors.white : null, fontWeight: FontWeight.w600),
+                    onSelected: (_) {
+                      status = item.$1;
+                      load();
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         TextField(
-          decoration: const InputDecoration(hintText: 'Filter by name'),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.filter_list_rounded), hintText: 'Filter projects by name'),
           onSubmitted: (value) {
             query = value;
             load();
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (projects.isEmpty)
           const EmptyView(title: 'No projects yet', message: 'Use New project to create the first one.')
         else
-          Column(
+          CardWrap(
+            minWidth: 340,
             children: [
               for (final item in projects)
-                Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text('${item['category'] ?? 'No category'} · ${(item['status'] ?? '').toString().replaceAll('_', ' ')} · ${item['priority'] ?? ''}'),
-                        Text('Deadline ${item['deadline'] == null ? 'not set' : prettyDate(item['deadline'])} · ${percent(item['progressPercent'])}'),
-                        Wrap(
-                          children: [
-                            TextButton(onPressed: () => openProjectForm(context, ref.read(apiProvider), existing: item, onSaved: load), child: const Text('Edit')),
-                            TextButton(onPressed: () => context.go('/projects/workspace/${item['id']}'), child: const Text('Open')),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                ProjectCard(
+                  project: item,
+                  onOpen: () => context.go('/projects/workspace/${item['id']}'),
+                  onEdit: () => openProjectForm(context, ref.read(apiProvider), existing: item, onSaved: load),
                 ),
             ],
           ),
-        DataBoard(
-          columns: const ['Project', 'Category', 'Status', 'Priority', 'Deadline', 'Progress', 'Budget', 'Spent'],
-          rows: [
-            for (final item in projects)
-              [
-                item['name']?.toString() ?? '',
-                item['category']?.toString() ?? '',
-                item['status']?.toString().replaceAll('_', ' ') ?? '',
-                item['priority']?.toString() ?? '',
-                item['deadline'] == null ? '' : prettyDate(item['deadline']),
-                percent(item['progressPercent']),
-                money(item['estimatedBudget'], currency: item['currency']?.toString() ?? 'NAD'),
-                money(item['actualSpending'], currency: item['currency']?.toString() ?? 'NAD'),
-              ],
-          ],
-          onTap: (index) => context.go('/projects/workspace/${projects[index]['id']}'),
-        ),
+        const SizedBox(height: 22),
+        Text('Needs attention', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('Overdue and due-soon tasks. Tap a status to update it.', style: TextStyle(color: AppColors.muted)),
+        const SizedBox(height: 10),
+        if (attention.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(18), child: Row(children: [Icon(Icons.check_circle_rounded, color: AppColors.green), SizedBox(width: 10), Expanded(child: Text('Nothing needs attention right now.'))])))
+        else
+          TaskTable(
+            tasks: attention,
+            onOpen: (task) => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
+            onStatus: changeStatus,
+          ),
+        const SizedBox(height: 22),
+        Text('Recent activity', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 10),
+        _Activity(items: asList(data['activity'])),
         const SizedBox(height: 16),
-        SectionCard(
-          title: 'Needs attention',
-          child: _TaskList(items: asList(data['attention']), onOpen: (id) => openTaskSheet(context, ref.read(apiProvider), id, onChanged: load)),
-        ),
-        const SizedBox(height: 12),
-        SectionCard(
-          title: 'Recent activity',
-          child: asList(data['activity']).isEmpty
-              ? const Text('Activity appears after you create or change a project.')
-              : Column(
-                  children: [
-                    for (final item in asList(data['activity']))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(item['description']?.toString() ?? ''),
-                        subtitle: Text('${item['projectName'] ?? ''} · ${item['createdAt'] ?? ''}'),
-                      ),
-                  ],
-                ),
-        ),
       ]),
     );
   }
 
   List<Map<String, dynamic>> _counts(dynamic value) {
     return asList(value).map((item) => {'name': item['name'], 'amount': item['count'], 'color': item['color']}).toList();
+  }
+}
+
+class _Activity extends StatelessWidget {
+  const _Activity({required this.items});
+  final List<Map<String, dynamic>> items;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('Activity appears after you create or change a project.')));
+    }
+    return Card(
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: lineColor(context)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(color: AppColors.orange.withValues(alpha: 0.14), shape: BoxShape.circle),
+                    child: const Icon(Icons.bolt_rounded, size: 18, color: AppColors.orange),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(items[i]['description']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if ((items[i]['projectName']?.toString() ?? '').isNotEmpty) items[i]['projectName'].toString(),
+                            _when(items[i]['createdAt']),
+                          ].where((part) => part.isNotEmpty).join(' · '),
+                          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _when(dynamic value) {
+    final text = value?.toString() ?? '';
+    if (text.length < 10) return text;
+    return prettyDate(text.substring(0, 10));
   }
 }
 
@@ -215,41 +249,20 @@ class _SearchResults extends StatelessWidget {
     final tasks = asList(result['tasks']);
     final notes = asList(result['notes']);
     if (projects.isEmpty && tasks.isEmpty && notes.isEmpty) {
-      return const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('No matches.'));
+      return const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No matches.')));
     }
     return SectionCard(
       title: 'Search results',
       child: Column(
         children: [
           for (final item in projects)
-            ListTile(contentPadding: EdgeInsets.zero, title: Text(item['name']?.toString() ?? ''), subtitle: const Text('Project'), onTap: () => onOpen(item['id'].toString())),
-          for (final item in tasks) ListTile(contentPadding: EdgeInsets.zero, title: Text(item['title']?.toString() ?? ''), subtitle: Text(item['projectName']?.toString() ?? 'Task')),
-          for (final item in notes) ListTile(contentPadding: EdgeInsets.zero, title: Text(item['title']?.toString() ?? ''), subtitle: const Text('Note')),
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.folder_rounded, color: AppColors.orange), title: Text(item['name']?.toString() ?? ''), subtitle: const Text('Project'), onTap: () => onOpen(item['id'].toString())),
+          for (final item in tasks)
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.checklist_rounded, color: AppColors.blue), title: Text(item['title']?.toString() ?? ''), subtitle: Text(item['projectName']?.toString() ?? 'Task')),
+          for (final item in notes)
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.sticky_note_2_rounded, color: AppColors.purple), title: Text(item['title']?.toString() ?? ''), subtitle: const Text('Note')),
         ],
       ),
-    );
-  }
-}
-
-class _TaskList extends StatelessWidget {
-  const _TaskList({required this.items, required this.onOpen});
-  final List<Map<String, dynamic>> items;
-  final void Function(String id) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    if (items.isEmpty) return const Text('No tasks need attention.');
-    return Column(
-      children: [
-        for (final item in items)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(item['title']?.toString() ?? ''),
-            subtitle: Text('${item['projectName'] ?? 'No project'} · ${item['dueDate'] == null ? 'No due date' : prettyDate(item['dueDate'])}'),
-            trailing: StatusChip(item['status']?.toString() ?? ''),
-            onTap: () => onOpen(item['id'].toString()),
-          ),
-      ],
     );
   }
 }

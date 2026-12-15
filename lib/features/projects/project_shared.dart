@@ -11,6 +11,7 @@ import '../../core/format.dart';
 import '../../core/forms.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import 'project_ui.dart';
 
 const projectStatuses = [
   ('PLANNING', 'Planning'),
@@ -514,13 +515,79 @@ class _TaskSheetState extends State<_TaskSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(task['projectName']?.toString() ?? 'No project', style: const TextStyle(color: AppColors.muted)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [StatusChip(task['status']?.toString() ?? ''), StatusChip(task['priority']?.toString() ?? '')]),
-        const SizedBox(height: 8),
-        Text('Start ${task['startDate'] == null ? 'not set' : prettyDate(task['startDate'])} · Due ${task['dueDate'] == null ? 'not set' : prettyDate(task['dueDate'])} · ${percent(task['progressPercent'])}'),
-        if ((task['description']?.toString() ?? '').isNotEmpty) ...[const SizedBox(height: 8), Text(task['description'].toString())],
+        Row(
+          children: [
+            Container(width: 10, height: 10, decoration: BoxDecoration(color: hexColor(task['projectColor'], AppColors.muted), shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(task['projectName']?.toString() ?? 'No project', style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600))),
+          ],
+        ),
         const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text('Status', style: TextStyle(fontWeight: FontWeight.w700)),
+            TaskStatusMenu(
+              status: task['status']?.toString() ?? '',
+              onChanged: (value) async {
+                await runAction(context, () async {
+                  await changeTaskStatus(context, widget.api, task['id'].toString(), value);
+                  await reload();
+                }, success: 'Status changed to ${optionLabel(taskStatuses, value)}');
+              },
+            ),
+            Pill(optionLabel(taskPriorities, task['priority']?.toString() ?? ''), priorityColor(task['priority']?.toString() ?? '')),
+            if (task['overdue'] == true && task['status'] != 'COMPLETED') const Pill('Overdue', AppColors.red),
+            if (task['myDay'] == true) const Pill('My day', AppColors.purple),
+            if (task['frequency'] != null) Pill('Repeats ${optionLabel(taskFrequencies, task['frequency'].toString())}', AppColors.blue),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: LinearProgressIndicator(
+                  value: (asDouble(task['progressPercent']) / 100).clamp(0.0, 1.0),
+                  minHeight: 9,
+                  color: task['status'] == 'COMPLETED' ? AppColors.green : AppColors.orange,
+                  backgroundColor: AppColors.orange.withValues(alpha: 0.15),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(percent(task['progressPercent']), style: const TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+        const SizedBox(height: 14),
+        DetailGrid(items: [
+          ('Start date', task['startDate'] == null ? '' : prettyDate(task['startDate'])),
+          ('Due date', task['dueDate'] == null ? '' : prettyDate(task['dueDate'])),
+          ('Category', task['category']?.toString() ?? ''),
+          ('Estimated time', _duration(task['estimatedMinutes'])),
+          ('Time logged', _duration(task['actualMinutes'])),
+          ('Completed', task['completedAt'] == null ? '' : prettyDate(task['completedAt'].toString().split('T').first)),
+          ('Subtasks', '${task['subtaskDone'] ?? 0} of ${task['subtaskTotal'] ?? 0} done'),
+          ('Checklist', '${task['checklistDone'] ?? 0} of ${task['checklistTotal'] ?? 0} done'),
+          if ((task['tags']?.toString() ?? '').isNotEmpty) ('Tags', task['tags'].toString()),
+          if (task['dependsOn'] is List && (task['dependsOn'] as List).isNotEmpty) ('Depends on', '${(task['dependsOn'] as List).length} task(s)'),
+        ]),
+        if ((task['description']?.toString() ?? '').isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('Description', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(task['description'].toString()),
+        ],
+        if ((task['notes']?.toString() ?? '').isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('Notes', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(task['notes'].toString()),
+        ],
+        const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: () async {
             // Opens the full edit form (title, project, dates, priority, status, notes...) on top of this sheet.
@@ -529,19 +596,7 @@ class _TaskSheetState extends State<_TaskSheet> {
           icon: const Icon(Icons.edit_rounded),
           label: const Text('Edit task'),
         ),
-        const SizedBox(height: 12),
-        ChoiceField(
-          key: ValueKey('status-${task['status']}'),
-          label: 'Status',
-          value: taskStatuses.any((item) => item.$1 == task['status']?.toString()) ? task['status'].toString() : taskStatuses.first.$1,
-          options: taskStatuses,
-          onChanged: (value) async {
-            await runAction(context, () async {
-              await changeTaskStatus(context, widget.api, task['id'].toString(), value);
-              await reload();
-            });
-          },
-        ),
+        const SizedBox(height: 16),
         const Text('Subtasks', style: TextStyle(fontWeight: FontWeight.w800)),
         for (final item in subtasks)
           CheckboxListTile(
@@ -619,7 +674,9 @@ class _TaskSheetState extends State<_TaskSheet> {
             ],
           ),
         const SizedBox(height: 8),
-        FilledButton(
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: AppColors.red, side: const BorderSide(color: AppColors.red)),
+          icon: const Icon(Icons.delete_outline_rounded),
           onPressed: () async {
             final ok = await confirmAction(context, 'Delete this task?');
             if (!ok || !context.mounted) return;
@@ -629,11 +686,30 @@ class _TaskSheetState extends State<_TaskSheet> {
               widget.onChanged();
             }
           },
-          child: const Text('Delete task'),
+          label: const Text('Delete task'),
         ),
       ],
     );
   }
+}
+
+String _duration(dynamic minutes) {
+  final total = (minutes is num ? minutes : num.tryParse(minutes?.toString() ?? ''))?.toInt() ?? 0;
+  if (total <= 0) return '';
+  final hours = total ~/ 60;
+  final rest = total % 60;
+  if (hours == 0) return '${rest}m';
+  return rest == 0 ? '${hours}h' : '${hours}h ${rest}m';
+}
+
+/// Changes a task's status from a list or table and reports the result.
+Future<void> setTaskStatus(BuildContext context, Api api, Map<String, dynamic> task, String status) async {
+  if (task['status']?.toString() == status) return;
+  await runAction(
+    context,
+    () => changeTaskStatus(context, api, task['id'].toString(), status),
+    success: 'Status changed to ${optionLabel(taskStatuses, status)}',
+  );
 }
 
 Future<void> pickAndUpload(BuildContext context, Api api, String projectId, {String? taskId, required VoidCallback onSaved}) async {

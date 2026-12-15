@@ -9,6 +9,7 @@ import '../../core/forms.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import 'project_shared.dart';
+import 'project_ui.dart';
 
 class ProjectWorkspaceScreen extends ConsumerStatefulWidget {
   const ProjectWorkspaceScreen({super.key, required this.projectId});
@@ -132,19 +133,31 @@ class _Overview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 12, bottom: 16),
       children: [
-        Wrap(spacing: 8, children: [StatusChip(project['status']?.toString() ?? ''), StatusChip(project['priority']?.toString() ?? '')]),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          Pill(optionLabel(projectStatuses, project['status']?.toString() ?? ''), projectStatusColor(project['status']?.toString() ?? '')),
+          Pill(optionLabel(projectPriorities, project['priority']?.toString() ?? ''), priorityColor(project['priority']?.toString() ?? '')),
+        ]),
         const SizedBox(height: 12),
         Text(project['description']?.toString() ?? 'No description yet.'),
-        const SizedBox(height: 12),
-        Text('Progress ${percent(project['progressPercent'])} · ${project['completedTasks'] ?? 0}/${project['taskCount'] ?? 0} tasks'),
-        const SizedBox(height: 8),
-        LinearProgressIndicator(value: (asDouble(project['progressPercent']) / 100).clamp(0, 1), color: AppColors.orange, minHeight: 8),
-        const SizedBox(height: 12),
-        Text('Budget ${money(project['estimatedBudget'], currency: currency)} · spent ${money(project['actualSpending'], currency: currency)} · left ${money(project['remainingBudget'], currency: currency)}'),
-        const SizedBox(height: 8),
-        Text('Start ${project['startDate'] == null ? 'not set' : prettyDate(project['startDate'])} · deadline ${project['deadline'] == null ? 'not set' : prettyDate(project['deadline'])}'),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(value: (asDouble(project['progressPercent']) / 100).clamp(0.0, 1.0), color: AppColors.orange, backgroundColor: AppColors.orange.withValues(alpha: 0.15), minHeight: 9))),
+            const SizedBox(width: 10),
+            Text(percent(project['progressPercent']), style: const TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+        const SizedBox(height: 14),
+        DetailGrid(items: [
+          ('Start date', project['startDate'] == null ? '' : prettyDate(project['startDate'])),
+          ('Deadline', project['deadline'] == null ? '' : prettyDate(project['deadline'])),
+          ('Tasks done', '${project['completedTasks'] ?? 0} of ${project['taskCount'] ?? 0}'),
+          ('Budget', money(project['estimatedBudget'], currency: currency)),
+          ('Spent', money(project['actualSpending'], currency: currency)),
+          ('Left', money(project['remainingBudget'], currency: currency)),
+        ]),
         if ((project['objectives']?.toString() ?? '').isNotEmpty) ...[const SizedBox(height: 12), Text(project['objectives'].toString())],
         if (project['tags'] is List && (project['tags'] as List).isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -167,6 +180,8 @@ class _TasksState extends ConsumerState<_Tasks> {
   bool loading = true;
   String? error;
   List<Map<String, dynamic>> tasks = [];
+  String sortKey = 'due';
+  bool ascending = true;
 
   @override
   void initState() {
@@ -190,17 +205,35 @@ class _TasksState extends ConsumerState<_Tasks> {
       error: error,
       onRetry: load,
       child: ListView(
-        padding: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.only(top: 12, bottom: 16),
         children: [
-          Align(alignment: Alignment.centerRight, child: AddButton(tooltip: 'New task', onPressed: () => openTaskForm(context, ref.read(apiProvider), projectId: widget.projectId, onSaved: load))),
-          for (final task in tasks)
-            ListTile(
-              title: Text(task['title']?.toString() ?? ''),
-              subtitle: Text('${task['dueDate'] == null ? 'No due date' : prettyDate(task['dueDate'])} · ${percent(task['progressPercent'])}'),
-              trailing: StatusChip(task['status']?.toString() ?? ''),
-              onTap: () => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
-            ),
-          if (tasks.isEmpty) const EmptyView(title: 'No tasks', message: 'Add the first task for this project.'),
+          Row(
+            children: [
+              Expanded(child: tasks.isEmpty ? const SizedBox.shrink() : TaskCounts(tasks: tasks)),
+              const SizedBox(width: 8),
+              AddButton(tooltip: 'New task', onPressed: () => openTaskForm(context, ref.read(apiProvider), projectId: widget.projectId, onSaved: load)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TaskTable(
+            tasks: sortTasks(tasks, sortKey, ascending),
+            showProject: false,
+            sortKey: sortKey,
+            ascending: ascending,
+            onSort: (key) => setState(() {
+              if (sortKey == key) {
+                ascending = !ascending;
+              } else {
+                sortKey = key;
+                ascending = true;
+              }
+            }),
+            onOpen: (task) => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
+            onStatus: (task, status) async {
+              await setTaskStatus(context, ref.read(apiProvider), task, status);
+              if (mounted) load();
+            },
+          ),
         ],
       ),
     );
