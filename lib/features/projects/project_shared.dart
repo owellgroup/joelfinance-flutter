@@ -369,6 +369,12 @@ class _TaskForm extends StatefulWidget {
   State<_TaskForm> createState() => _TaskFormState();
 }
 
+String _progressText(Object? value) {
+  final number = num.tryParse(value?.toString() ?? '');
+  if (number == null || number == 0) return '';
+  return number == number.roundToDouble() ? number.toInt().toString() : number.toString();
+}
+
 class _TaskFormState extends State<_TaskForm> {
   final formKey = GlobalKey<FormState>();
   late final title = TextEditingController(text: widget.existing?['title']?.toString() ?? '');
@@ -378,6 +384,7 @@ class _TaskFormState extends State<_TaskForm> {
   late final notes = TextEditingController(text: widget.existing?['notes']?.toString() ?? '');
   late final tags = TextEditingController(text: widget.existing?['tags']?.toString() ?? '');
   late final interval = TextEditingController(text: '1');
+  late final progress = TextEditingController(text: _progressText(widget.existing?['progressPercent']));
   late String projectId = widget.existing?['projectId']?.toString() ?? widget.projectId ?? '';
   late String priority = widget.existing?['priority']?.toString() ?? 'NORMAL';
   late String status = widget.existing?['status']?.toString() ?? 'TODO';
@@ -411,6 +418,7 @@ class _TaskFormState extends State<_TaskForm> {
           ChoiceField(label: 'Priority', value: priority, options: taskPriorities, onChanged: (value) => setState(() => priority = value)),
           ChoiceField(label: 'Status', value: status, options: taskStatuses, onChanged: (value) => setState(() => status = value)),
           AppField(controller: minutes, label: 'Estimated minutes', number: true),
+          AppField(controller: progress, label: 'Progress (%)', number: true),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('My day'), value: myDay, onChanged: (value) => setState(() => myDay = value)),
           ChoiceField(label: 'Repeats', value: frequency, options: taskFrequencies, onChanged: (value) => setState(() => frequency = value)),
           if (frequency == 'CUSTOM') AppField(controller: interval, label: 'Every N days', number: true),
@@ -436,6 +444,7 @@ class _TaskFormState extends State<_TaskForm> {
                   'priority': priority,
                   'status': status,
                   'estimatedMinutes': minutes.text.trim().isEmpty ? null : int.tryParse(minutes.text),
+                  'progressPercent': progress.text.trim().isEmpty ? null : (num.tryParse(progress.text.trim())?.clamp(0, 100)),
                   'notes': blank(notes.text),
                   'tags': blank(tags.text),
                   'myDay': myDay,
@@ -509,9 +518,30 @@ class _TaskSheetState extends State<_TaskSheet> {
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [StatusChip(task['status']?.toString() ?? ''), StatusChip(task['priority']?.toString() ?? '')]),
         const SizedBox(height: 8),
-        Text('Due ${task['dueDate'] == null ? 'not set' : prettyDate(task['dueDate'])} · ${percent(task['progressPercent'])}'),
+        Text('Start ${task['startDate'] == null ? 'not set' : prettyDate(task['startDate'])} · Due ${task['dueDate'] == null ? 'not set' : prettyDate(task['dueDate'])} · ${percent(task['progressPercent'])}'),
         if ((task['description']?.toString() ?? '').isNotEmpty) ...[const SizedBox(height: 8), Text(task['description'].toString())],
         const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () async {
+            // Opens the full edit form (title, project, dates, priority, status, notes...) on top of this sheet.
+            await openTaskForm(context, widget.api, existing: task, onSaved: reload);
+          },
+          icon: const Icon(Icons.edit_rounded),
+          label: const Text('Edit task'),
+        ),
+        const SizedBox(height: 12),
+        ChoiceField(
+          key: ValueKey('status-${task['status']}'),
+          label: 'Status',
+          value: taskStatuses.any((item) => item.$1 == task['status']?.toString()) ? task['status'].toString() : taskStatuses.first.$1,
+          options: taskStatuses,
+          onChanged: (value) async {
+            await runAction(context, () async {
+              await changeTaskStatus(context, widget.api, task['id'].toString(), value);
+              await reload();
+            });
+          },
+        ),
         const Text('Subtasks', style: TextStyle(fontWeight: FontWeight.w800)),
         for (final item in subtasks)
           CheckboxListTile(
