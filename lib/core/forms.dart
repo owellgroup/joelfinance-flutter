@@ -96,13 +96,17 @@ class ChoiceField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        decoration: InputDecoration(labelText: label),
-        items: [for (final option in options) DropdownMenuItem(value: option.$1, child: Text(option.$2))],
-        onChanged: (next) {
-          if (next != null) onChanged(next);
-        },
+      child: LayoutBuilder(
+        builder: (context, box) => DropdownButtonFormField<String>(
+          initialValue: value,
+          // Fill the width on phones so a long choice is cut with "…" instead of overflowing.
+          isExpanded: box.hasBoundedWidth,
+          decoration: InputDecoration(labelText: label),
+          items: [for (final option in options) DropdownMenuItem(value: option.$1, child: Text(option.$2, overflow: TextOverflow.ellipsis))],
+          onChanged: (next) {
+            if (next != null) onChanged(next);
+          },
+        ),
       ),
     );
   }

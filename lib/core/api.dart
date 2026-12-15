@@ -502,7 +502,11 @@ class Api {
   }
 
   Future<bool> _flush() async {
-    for (final change in _store.pending()) {
+    // Read the queue again after every step: a finished create rewrites the local id in later rows.
+    while (true) {
+      final queue = _store.pending();
+      if (queue.isEmpty) break;
+      final change = queue.first;
       try {
         final query = change.query == null ? null : Map<String, dynamic>.from(jsonDecode(change.query!) as Map);
         final body = change.body == null ? null : jsonDecode(change.body!);
