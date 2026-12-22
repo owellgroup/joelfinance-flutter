@@ -150,6 +150,12 @@ class _ProjectDashboardScreenState extends ConsumerState<ProjectDashboardScreen>
                   project: item,
                   onOpen: () => context.go('/projects/workspace/${item['id']}'),
                   onEdit: () => openProjectForm(context, ref.read(apiProvider), existing: item, onSaved: load),
+                  onDelete: () async {
+                    final ok = await confirmAction(context, 'Delete ${item['name'] ?? 'this project'} and its tasks?');
+                    if (!ok || !context.mounted) return;
+                    await runAction(context, () => ref.read(apiProvider).deleteProject(item['id'].toString()), success: 'Project deleted');
+                    load();
+                  },
                 ),
             ],
           ),
@@ -165,6 +171,10 @@ class _ProjectDashboardScreenState extends ConsumerState<ProjectDashboardScreen>
             tasks: attention,
             onOpen: (task) => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
             onStatus: changeStatus,
+            onDelete: (task) async {
+              final removed = await deleteTaskNow(context, ref.read(apiProvider), task);
+              if (removed && mounted) load();
+            },
           ),
         const SizedBox(height: 22),
         Text('Recent activity', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),

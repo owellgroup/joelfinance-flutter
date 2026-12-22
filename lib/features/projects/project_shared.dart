@@ -264,6 +264,24 @@ class _ProjectFormState extends State<_ProjectForm> {
           AppField(controller: name, label: 'Project name', requiredField: true),
           AppField(controller: description, label: 'Description', lines: 3),
           ChoiceField(label: 'Category', value: categoryId, options: options, onChanged: (value) => setState(() => categoryId = value)),
+          if (widget.categories.any((item) => item['systemCategory'] != true))
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final item in widget.categories.where((item) => item['systemCategory'] != true))
+                  InputChip(
+                    label: Text(item['name']?.toString() ?? ''),
+                    onDeleted: () async {
+                      final ok = await confirmAction(context, 'Delete category ${item['name']}?');
+                      if (!ok || !context.mounted) return;
+                      await runAction(context, () => widget.api.deleteProjectCategory(item['id'].toString()), success: 'Category deleted');
+                      widget.categories.removeWhere((row) => row['id']?.toString() == item['id']?.toString());
+                      if (categoryId == item['id']?.toString()) categoryId = '';
+                      setState(() {});
+                    },
+                  ),
+              ],
+            ),
           AppField(controller: categoryName, label: 'Or type a new category'),
           AppField(controller: color, label: 'Color', hint: '#FF8A00'),
           OptionalDate(label: 'Start date', value: start, onPick: (value) => setState(() => start = value)),
@@ -603,6 +621,17 @@ class _TaskSheetState extends State<_TaskSheet> {
             contentPadding: EdgeInsets.zero,
             value: item['completed'] == true,
             title: Text(item['title']?.toString() ?? ''),
+            secondary: DeleteButton(
+              tooltip: 'Delete subtask',
+              onPressed: () async {
+                final ok = await confirmAction(context, 'Delete this subtask?');
+                if (!ok || !context.mounted) return;
+                await runAction(context, () async {
+                  await widget.api.deleteSubtask(item['id'].toString());
+                  await reload();
+                }, success: 'Subtask deleted');
+              },
+            ),
             onChanged: (value) async {
               await runAction(context, () async {
                 await widget.api.saveSubtask(task['id'].toString(), {'title': item['title'], 'completed': value == true}, id: item['id'].toString());
@@ -703,6 +732,12 @@ String _duration(dynamic minutes) {
 }
 
 /// Changes a task's status from a list or table and reports the result.
+Future<bool> deleteTaskNow(BuildContext context, Api api, Map<String, dynamic> task) async {
+  final ok = await confirmAction(context, 'Delete ${task['title'] ?? 'this task'}?');
+  if (!ok || !context.mounted) return false;
+  return runAction(context, () => api.deleteTask(task['id'].toString()), success: 'Task deleted');
+}
+
 Future<void> setTaskStatus(BuildContext context, Api api, Map<String, dynamic> task, String status) async {
   if (task['status']?.toString() == status) return;
   await runAction(

@@ -183,14 +183,14 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
                       children: [
                         TextButton(onPressed: () => _contribute(goal, confirmed: false), child: const Text('Plan')),
                         TextButton(onPressed: () => _contribute(goal, confirmed: true), child: const Text('Confirm transfer')),
-                        TextButton(
+                        DeleteButton(
+                          tooltip: 'Delete savings goal',
                           onPressed: () async {
-                            final ok = await confirmAction(context, 'Remove this savings goal?');
+                            final ok = await confirmAction(context, 'Delete this savings goal and its contributions?');
                             if (!ok || !context.mounted) return;
-                            await runAction(context, () => ref.read(apiProvider).deleteGoal(goal['id'].toString()), success: 'Goal removed');
+                            await runAction(context, () => ref.read(apiProvider).deleteGoal(goal['id'].toString()), success: 'Goal deleted');
                             load();
                           },
-                          child: const Text('Remove'),
                         ),
                       ],
                     ),
@@ -212,13 +212,14 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
                                 },
                                 icon: const Icon(Icons.check_rounded, color: AppColors.green),
                               ),
-                            IconButton(
-                              tooltip: 'Remove',
+                            DeleteButton(
+                              tooltip: 'Delete contribution',
                               onPressed: () async {
-                                await runAction(context, () => ref.read(apiProvider).deleteContribution(item['id'].toString()), success: 'Contribution removed');
+                                final ok = await confirmAction(context, 'Delete this contribution?');
+                                if (!ok || !context.mounted) return;
+                                await runAction(context, () => ref.read(apiProvider).deleteContribution(item['id'].toString()), success: 'Contribution deleted');
                                 load();
                               },
-                              icon: const Icon(Icons.close_rounded),
                             ),
                           ],
                         ),

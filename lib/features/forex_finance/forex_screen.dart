@@ -106,6 +106,13 @@ class _ForexScreenState extends ConsumerState<ForexScreen> {
           OutlinedButton(onPressed: () => _cash('WITHDRAWAL'), child: const Text('Withdrawal')),
           OutlinedButton(onPressed: () => _transfer(), child: const Text('Move to personal income')),
           if (account != null) OutlinedButton(onPressed: () => _edit(account), child: const Text('Edit account')),
+          if (account != null)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.red, side: const BorderSide(color: AppColors.red)),
+              onPressed: () => _deleteAccount(account),
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('Delete account'),
+            ),
         ],
       ),
       const SizedBox(height: 12),
@@ -273,6 +280,14 @@ class _ForexScreenState extends ConsumerState<ForexScreen> {
   Future<void> _edit(Map<String, dynamic> account) async {
     await showAppForm(context, title: 'Edit forex account', child: _AccountFields(existing: account, onDone: load));
   }
+
+  Future<void> _deleteAccount(Map<String, dynamic> account) async {
+    final ok = await confirmAction(context, 'Delete ${account['name'] ?? 'this forex account'} and its journal? This cannot be undone.');
+    if (!ok || !mounted) return;
+    await runAction(context, () => ref.read(apiProvider).deleteForex(account['id'].toString()), success: 'Forex account deleted');
+    accountId = null;
+    load();
+  }
 }
 
 class _DayCard extends StatelessWidget {
@@ -313,7 +328,7 @@ class _DayCard extends StatelessWidget {
             Row(
               children: [
                 TextButton(onPressed: onEdit, child: const Text('Edit')),
-                TextButton(onPressed: onDelete, child: const Text('Remove')),
+                TextButton.icon(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('Delete')),
               ],
             ),
           ],

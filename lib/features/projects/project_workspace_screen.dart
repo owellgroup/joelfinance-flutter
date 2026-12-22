@@ -229,6 +229,10 @@ class _TasksState extends ConsumerState<_Tasks> {
               }
             }),
             onOpen: (task) => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
+            onDelete: (task) async {
+              final removed = await deleteTaskNow(context, ref.read(apiProvider), task);
+              if (removed && mounted) load();
+            },
             onStatus: (task, status) async {
               await setTaskStatus(context, ref.read(apiProvider), task, status);
               if (mounted) load();

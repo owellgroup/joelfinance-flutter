@@ -204,6 +204,7 @@ class Api {
   Future<void> deleteBudget(String id) => _void('/api/budgets/$id', method: 'DELETE');
   Future<void> deleteMilestone(String id) => _void('/api/forex/milestones/$id', method: 'DELETE');
   Future<void> readNotification(String id) => _void('/api/notifications/$id/read');
+  Future<void> deleteNotification(String id) => _void('/api/notifications/$id', method: 'DELETE');
 
   Future<List<Map<String, dynamic>>> budgets({int? year, int? month}) async {
     return asList(await _read('/api/budgets', {'year': year, 'month': month}));
@@ -214,6 +215,7 @@ class Api {
   Future<List<Map<String, dynamic>>> forexAccounts() async => asList(await _read('/api/forex/accounts'));
   Future<Map<String, dynamic>> createForex(Map<String, dynamic> body) => _map('/api/forex/accounts', null, body, true);
   Future<Map<String, dynamic>> updateForex(String id, Map<String, dynamic> body) => _map('/api/forex/accounts/$id', null, body, false, true);
+  Future<void> deleteForex(String id) => _void('/api/forex/accounts/$id', method: 'DELETE');
   Future<Map<String, dynamic>> forexOverview({String? accountId, String preset = 'THIS_MONTH', String? from, String? to}) {
     return _map('/api/forex/overview', {'accountId': accountId, 'preset': preset, 'from': from, 'to': to});
   }
@@ -230,6 +232,8 @@ class Api {
   Future<Map<String, dynamic>> createJournal(Map<String, dynamic> body) => _map('/api/forex/journal', null, body, true);
   Future<Map<String, dynamic>> updateJournal(String id, Map<String, dynamic> body) => _map('/api/forex/journal/$id', null, body, false, true);
   Future<void> deleteJournal(String id) => _void('/api/forex/journal/$id', method: 'DELETE');
+  Future<void> deleteProjection(String id) => _void('/api/forex/projections/$id', method: 'DELETE');
+  Future<void> deleteAllocation(String id) => _void('/api/forex/allocations/$id', method: 'DELETE');
   Future<Map<String, dynamic>> addForexTxn(Map<String, dynamic> body) => _map('/api/forex/transactions', null, body, true);
   Future<void> transfer(Map<String, dynamic> body) => _void('/api/forex/transfers', body: body);
   Future<List<Map<String, dynamic>>> milestones(String accountId) async {
@@ -294,6 +298,7 @@ class Api {
   Future<Map<String, dynamic>> archiveProject(String id, bool archived) => _patch('/api/projects/$id/archive', {'archived': archived});
   Future<List<Map<String, dynamic>>> projectCategories() async => asList(await _read('/api/projects/categories'));
   Future<Map<String, dynamic>> addProjectCategory(String name) => _map('/api/projects/categories', null, {'name': name}, true);
+  Future<void> deleteProjectCategory(String id) => _void('/api/projects/categories/$id', method: 'DELETE');
   Future<Map<String, dynamic>> projectSearch(String q) => _map('/api/projects/search', {'q': q});
   Future<List<Map<String, dynamic>>> projectCalendar(String from, String to) async => asList(await _read('/api/projects/calendar', {'from': from, 'to': to}));
   Future<Map<String, dynamic>> projectAnalytics({String? projectId}) => _map('/api/projects/analytics', {'projectId': projectId});
@@ -465,9 +470,8 @@ class Api {
     }
     final localId = method == 'POST' ? _localId() : null;
     final item = _optimistic(method, path, body, localId);
-    final skip = method == 'DELETE' && (path.contains('/income/transactions/') || path.contains('/expenses/transactions/'));
     _store.enqueue(method: method, path: path, query: query == null ? null : jsonEncode(_query(query)), body: body == null ? null : jsonEncode(body), localId: localId);
-    final remove = method == 'DELETE' && !skip;
+    final remove = method == 'DELETE';
     _store.merge(method, path, item, remove: remove);
     _storeDetail(method, path, item, remove: remove);
     _publish();
@@ -496,7 +500,6 @@ class Api {
     final item = <String, dynamic>{...?body, if (id != null) 'id': id, 'pendingSync': true};
     if (path.endsWith('/confirm')) item['status'] = 'RECEIVED';
     if (path.endsWith('/pay')) item['status'] = 'PAID';
-    if (method == 'DELETE' && (path.contains('/income/transactions/') || path.contains('/expenses/transactions/'))) item['status'] = 'SKIPPED';
     if (path.endsWith('/archive') && body?['archived'] == true) item['status'] = 'ARCHIVED';
     return item;
   }
@@ -563,8 +566,7 @@ class Api {
   void _overlay(PendingChange change) {
     final body = change.body == null ? null : Map<String, dynamic>.from(jsonDecode(change.body!) as Map);
     final item = _optimistic(change.method, change.path, body, change.localId);
-    final skip = change.method == 'DELETE' && (change.path.contains('/income/transactions/') || change.path.contains('/expenses/transactions/'));
-    _store.merge(change.method, change.path, item, remove: change.method == 'DELETE' && !skip);
+    _store.merge(change.method, change.path, item, remove: change.method == 'DELETE');
   }
 
   Future<dynamic> _network(String method, String path, {Map<String, dynamic>? query, Object? body}) {

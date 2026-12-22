@@ -18,6 +18,21 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
+class DeleteButton extends StatelessWidget {
+  const DeleteButton({super.key, required this.onPressed, this.tooltip = 'Delete'});
+  final VoidCallback onPressed;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
+    );
+  }
+}
+
 class AddButton extends StatelessWidget {
   const AddButton({super.key, required this.onPressed, this.tooltip = 'Add'});
   final VoidCallback onPressed;
@@ -341,10 +356,11 @@ class ResponsiveGrid extends StatelessWidget {
 }
 
 class LedgerTable extends StatelessWidget {
-  const LedgerTable({super.key, required this.rows, this.currency = 'NAD', this.onTap});
+  const LedgerTable({super.key, required this.rows, this.currency = 'NAD', this.onTap, this.onDelete});
   final List<Map<String, dynamic>> rows;
   final String currency;
   final void Function(Map<String, dynamic> row)? onTap;
+  final void Function(Map<String, dynamic> row)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -375,6 +391,7 @@ class LedgerTable extends StatelessWidget {
                         children: [
                           MoneyText(asDouble(row['income']) > 0 ? row['income'] : -asDouble(row['expense']), currency: row['currency']?.toString() ?? currency, signed: true),
                           StatusChip(row['status']?.toString() ?? ''),
+                          if (onDelete != null) DeleteButton(tooltip: 'Delete', onPressed: () => onDelete!(row)),
                         ],
                       ),
                     ],
@@ -391,14 +408,15 @@ class LedgerTable extends StatelessWidget {
         child: DataTable(
           headingRowColor: WidgetStateProperty.all(AppColors.black),
           headingTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-          columns: const [
-            DataColumn(label: Text('Date')),
-            DataColumn(label: Text('Description')),
-            DataColumn(label: Text('Category')),
-            DataColumn(label: Text('Income'), numeric: true),
-            DataColumn(label: Text('Expense'), numeric: true),
-            DataColumn(label: Text('Status')),
-            DataColumn(label: Text('Balance'), numeric: true),
+          columns: [
+            const DataColumn(label: Text('Date')),
+            const DataColumn(label: Text('Description')),
+            const DataColumn(label: Text('Category')),
+            const DataColumn(label: Text('Income'), numeric: true),
+            const DataColumn(label: Text('Expense'), numeric: true),
+            const DataColumn(label: Text('Status')),
+            const DataColumn(label: Text('Balance'), numeric: true),
+            if (onDelete != null) const DataColumn(label: Text('')),
           ],
           rows: [
             for (final row in rows)
@@ -412,6 +430,7 @@ class LedgerTable extends StatelessWidget {
                   DataCell(Text(money(row['expense'], currency: row['currency']?.toString() ?? currency))),
                   DataCell(StatusChip(row['status']?.toString() ?? '')),
                   DataCell(Text(money(row['balance'], currency: row['currency']?.toString() ?? currency))),
+                  if (onDelete != null) DataCell(DeleteButton(onPressed: () => onDelete!(row))),
                 ],
               ),
           ],

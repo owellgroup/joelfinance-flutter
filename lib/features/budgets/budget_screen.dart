@@ -131,15 +131,14 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                     Row(
                       children: [
                         Expanded(child: Text(row['category']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800))),
-                        IconButton(
-                          tooltip: 'Remove budget',
+                        DeleteButton(
+                          tooltip: 'Delete budget',
                           onPressed: () async {
-                            final ok = await confirmAction(context, 'Remove this budget?');
+                            final ok = await confirmAction(context, 'Delete this budget?');
                             if (!ok || !context.mounted) return;
-                            await runAction(context, () => ref.read(apiProvider).deleteBudget(row['id'].toString()), success: 'Budget removed');
+                            await runAction(context, () => ref.read(apiProvider).deleteBudget(row['id'].toString()), success: 'Budget deleted');
                             load();
                           },
-                          icon: const Icon(Icons.delete_outline_rounded),
                         ),
                       ],
                     ),

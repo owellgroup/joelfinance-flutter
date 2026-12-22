@@ -221,6 +221,10 @@ class _MyTasksScreenState extends ConsumerState<MyTasksScreen> {
           onSort: sortBy,
           onOpen: (task) => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
           onStatus: changeStatus,
+          onDelete: (task) async {
+            final removed = await deleteTaskNow(context, ref.read(apiProvider), task);
+            if (removed && mounted) load();
+          },
         ),
         const SizedBox(height: 12),
         Row(

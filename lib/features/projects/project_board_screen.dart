@@ -127,6 +127,10 @@ class _ProjectBoardScreenState extends ConsumerState<ProjectBoardScreen> {
                                             task: task,
                                             onTap: () => openTaskSheet(context, ref.read(apiProvider), task['id'].toString(), onChanged: load),
                                             onStatus: (status) => move(task, status),
+                                            onDelete: () async {
+                                              final removed = await deleteTaskNow(context, ref.read(apiProvider), task);
+                                              if (removed && mounted) load();
+                                            },
                                           ),
                                         ),
                                     ],
@@ -149,10 +153,11 @@ class _ProjectBoardScreenState extends ConsumerState<ProjectBoardScreen> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.task, this.onTap, this.onStatus});
+  const _Card({required this.task, this.onTap, this.onStatus, this.onDelete});
   final Map<String, dynamic> task;
   final VoidCallback? onTap;
   final ValueChanged<String>? onStatus;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -196,6 +201,7 @@ class _Card extends StatelessWidget {
                     ),
                   ),
                   Text(percent(task['progressPercent']), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  if (onDelete != null) DeleteButton(tooltip: 'Delete task', onPressed: onDelete!),
                 ],
               ),
             ],

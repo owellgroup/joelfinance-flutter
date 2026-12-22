@@ -137,6 +137,20 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
     );
   }
 
+  Future<void> _deleteSchedule(Map<String, dynamic> item) async {
+    final ok = await confirmAction(context, 'Delete ${item['name'] ?? 'this expense'} and all of its occurrences?');
+    if (!ok || !mounted) return;
+    await runAction(context, () => ref.read(apiProvider).deleteExpense(item['id'].toString()), success: 'Expense deleted');
+    load();
+  }
+
+  Future<void> _deleteOccurrence(Map<String, dynamic> row) async {
+    final ok = await confirmAction(context, 'Delete this expense occurrence?');
+    if (!ok || !mounted) return;
+    await runAction(context, () => ref.read(apiProvider).skipExpense(row['id'].toString()), success: 'Expense occurrence deleted');
+    load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final paid = transactions.where((row) => row['status'] == 'PAID').fold<double>(0, (sum, row) => sum + asDouble(row['expense']));
@@ -209,23 +223,17 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
                                 MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
                                 StatusChip(item['status']?.toString() ?? 'ACTIVE'),
                                 PopupMenuButton<String>(
-                              onSelected: (action) async {
-                                if (action == 'stop') {
-                                  final ok = await confirmAction(context, 'Stop this expense?');
-                                  if (!ok || !context.mounted) return;
-                                  await runAction(context, () => ref.read(apiProvider).deleteExpense(item['id'].toString()), success: 'Expense stopped');
-                                } else {
-                                  await runAction(context, () => ref.read(apiProvider).updateExpense(item['id'].toString(), {'status': action}), success: 'Expense updated');
-                                }
-                                load();
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'ACTIVE', child: Text('Resume')),
-                                PopupMenuItem(value: 'PAUSED', child: Text('Pause')),
-                                PopupMenuItem(value: 'TERMINATED', child: Text('Terminate')),
-                                PopupMenuItem(value: 'stop', child: Text('Delete')),
-                              ],
-                            ),
+                                  onSelected: (action) async {
+                                    await runAction(context, () => ref.read(apiProvider).updateExpense(item['id'].toString(), {'status': action}), success: 'Expense updated');
+                                    load();
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(value: 'ACTIVE', child: Text('Resume')),
+                                    PopupMenuItem(value: 'PAUSED', child: Text('Pause')),
+                                    PopupMenuItem(value: 'TERMINATED', child: Text('Terminate')),
+                                  ],
+                                ),
+                                DeleteButton(tooltip: 'Delete expense', onPressed: () => _deleteSchedule(item)),
                               ],
                             ),
                           ],
@@ -240,6 +248,7 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
           child: LedgerTable(
             rows: transactions,
             currency: currency,
+            onDelete: _deleteOccurrence,
             onTap: (row) async {
               final status = row['status']?.toString() ?? '';
               await showModalBottomSheet(
@@ -249,7 +258,8 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (status != 'PAID' && status != 'SKIPPED')
+                      ListTile(title: Text(row['description']?.toString() ?? ''), subtitle: Text(prettyDate(row['date']))),
+                      if (status != 'PAID')
                         ListTile(
                           leading: const Icon(Icons.check_circle_rounded, color: AppColors.green),
                           title: const Text('Mark paid'),
@@ -259,18 +269,14 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
                             load();
                           },
                         ),
-                      if (status != 'SKIPPED')
-                        ListTile(
-                          leading: const Icon(Icons.remove_circle_outline_rounded, color: AppColors.red),
-                          title: const Text('Skip this occurrence'),
-                          onTap: () async {
-                            Navigator.pop(sheet);
-                            final ok = await confirmAction(context, 'Skip this expense occurrence?');
-                            if (!ok || !context.mounted) return;
-                            await runAction(context, () => ref.read(apiProvider).skipExpense(row['id'].toString()), success: 'Occurrence skipped');
-                            load();
-                          },
-                        ),
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
+                        title: const Text('Delete this occurrence'),
+                        onTap: () async {
+                          Navigator.pop(sheet);
+                          await _deleteOccurrence(row);
+                        },
+                      ),
                     ],
                   ),
                 ),

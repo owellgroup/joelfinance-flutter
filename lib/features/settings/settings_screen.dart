@@ -240,7 +240,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               Wrap(
                                 children: [
                                   TextButton(onPressed: () => _editAdmin(admin), child: const Text('Edit')),
-                                  if (admin['self'] != true) TextButton(onPressed: () => _removeAdmin(admin), child: const Text('Remove')),
+                                  if (admin['self'] != true) TextButton.icon(onPressed: () => _removeAdmin(admin), icon: const Icon(Icons.delete_outline_rounded, size: 18), label: const Text('Delete')),
                                 ],
                               ),
                             ],
@@ -264,9 +264,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         title: Text(note['title']?.toString() ?? '', style: TextStyle(fontWeight: note['read'] == true ? FontWeight.w500 : FontWeight.w800)),
                         subtitle: Text('${note['body'] ?? ''}\n${prettyDate(note['noticeDate'])}'),
                         isThreeLine: true,
-                        trailing: note['read'] == true
-                            ? null
-                            : IconButton(
+                        trailing: Wrap(
+                          children: [
+                            if (note['read'] != true)
+                              IconButton(
                                 tooltip: 'Mark read',
                                 onPressed: () async {
                                   await runAction(context, () => ref.read(apiProvider).readNotification(note['id'].toString()));
@@ -274,6 +275,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 },
                                 icon: const Icon(Icons.mark_email_read_rounded),
                               ),
+                            DeleteButton(
+                              tooltip: 'Delete notification',
+                              onPressed: () async {
+                                final ok = await confirmAction(context, 'Delete this notification?');
+                                if (!ok || !context.mounted) return;
+                                await runAction(context, () => ref.read(apiProvider).deleteNotification(note['id'].toString()), success: 'Notification deleted');
+                                load();
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),

@@ -160,14 +160,15 @@ class _GrowthScreenState extends ConsumerState<GrowthScreen> {
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   item['achieved'] == true ? const Icon(Icons.check_circle_rounded, color: AppColors.green) : Text(money(item['targetAmount'], currency: currency)),
-                                  if (item['customMilestone'] == true)
-                                    IconButton(
-                                      onPressed: () async {
-                                        await runAction(context, () => ref.read(apiProvider).deleteMilestone(item['id'].toString()), success: 'Milestone removed');
-                                        load();
-                                      },
-                                      icon: const Icon(Icons.close_rounded),
-                                    ),
+                                  DeleteButton(
+                                    tooltip: item['customMilestone'] == true ? 'Delete milestone' : 'Delete default milestone',
+                                    onPressed: () async {
+                                      final ok = await confirmAction(context, 'Delete this milestone?');
+                                      if (!ok || !context.mounted) return;
+                                      await runAction(context, () => ref.read(apiProvider).deleteMilestone(item['id'].toString()), success: 'Milestone deleted');
+                                      load();
+                                    },
+                                  ),
                                 ],
                               ),
                             ),
@@ -241,6 +242,15 @@ class _GrowthScreenState extends ConsumerState<GrowthScreen> {
                           contentPadding: EdgeInsets.zero,
                           title: Text(item['name']?.toString() ?? ''),
                           subtitle: Text('${item['scenarioType']} · ${item['compounding'] == true ? 'compound' : 'fixed'} · start ${money(item['startingBalance'], currency: currency)}'),
+                          trailing: DeleteButton(
+                            tooltip: 'Delete scenario',
+                            onPressed: () async {
+                              final ok = await confirmAction(context, 'Delete this saved scenario?');
+                              if (!ok || !context.mounted) return;
+                              await runAction(context, () => ref.read(apiProvider).deleteProjection(item['id'].toString()), success: 'Scenario deleted');
+                              load();
+                            },
+                          ),
                         ),
                     ],
                   ),
@@ -333,7 +343,21 @@ class _AllocationState extends ConsumerState<_Allocation> {
               contentPadding: EdgeInsets.zero,
               title: Text('${prettyDate(row['periodStart'])} – ${prettyDate(row['periodEnd'])}'),
               subtitle: Text('Reinvest ${money(row['reinvestedAmount'], currency: widget.currency)} · Savings ${money(row['savingsAmount'], currency: widget.currency)} · Withdraw ${money(row['withdrawalAmount'], currency: widget.currency)}'),
-              trailing: MoneyText(row['totalProfit'], currency: widget.currency),
+              trailing: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  MoneyText(row['totalProfit'], currency: widget.currency),
+                  DeleteButton(
+                    tooltip: 'Delete allocation',
+                    onPressed: () async {
+                      final ok = await confirmAction(context, 'Delete this profit allocation?');
+                      if (!ok || !context.mounted) return;
+                      await runAction(context, () => ref.read(apiProvider).deleteAllocation(row['id'].toString()), success: 'Allocation deleted');
+                      widget.onDone();
+                    },
+                  ),
+                ],
+              ),
             ),
         ],
       ),

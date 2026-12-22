@@ -110,7 +110,21 @@ class _PersonalFinanceScreenState extends ConsumerState<PersonalFinanceScreen> {
         trailing: Text('Opening ${money(ledger['openingBalance'], currency: currency)} · Closing ${money(ledger['closingBalance'], currency: currency)}'),
         child: Column(
           children: [
-            LedgerTable(rows: rows, currency: currency),
+            LedgerTable(
+              rows: rows,
+              currency: currency,
+              onDelete: (row) async {
+                final kind = row['kind']?.toString() ?? '';
+                final ok = await confirmAction(context, 'Delete this ${kind.toLowerCase()} entry?');
+                if (!ok || !mounted) return;
+                if (kind == 'INCOME') {
+                  await runAction(this.context, () => ref.read(apiProvider).skipIncome(row['id'].toString()), success: 'Income deleted');
+                } else {
+                  await runAction(this.context, () => ref.read(apiProvider).skipExpense(row['id'].toString()), success: 'Expense deleted');
+                }
+                load();
+              },
+            ),
             const SizedBox(height: 8),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -177,15 +191,14 @@ class _PocketPanel extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     MoneyText(-asDouble(txn['amount']), currency: currency, signed: true),
-                    IconButton(
-                      tooltip: 'Remove',
+                    DeleteButton(
+                      tooltip: 'Delete pocket spending',
                       onPressed: () async {
-                        final ok = await confirmAction(context, 'Remove this pocket spending?');
+                        final ok = await confirmAction(context, 'Delete this pocket spending?');
                         if (!ok || !context.mounted) return;
-                        await runAction(context, () => ref.read(apiProvider).deletePocket(txn['id'].toString()), success: 'Pocket spending removed');
+                        await runAction(context, () => ref.read(apiProvider).deletePocket(txn['id'].toString()), success: 'Pocket spending deleted');
                         onChanged();
                       },
-                      icon: const Icon(Icons.delete_outline_rounded),
                     ),
                   ],
                 ),

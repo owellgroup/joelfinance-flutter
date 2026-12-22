@@ -116,7 +116,8 @@ class _IoStore implements LocalStore {
       final payload = row['payload'] as String;
       final mentioned = id != null && payload.contains(id);
       if (!_matches(key, collection) && !(method != 'POST' && mentioned)) continue;
-      final next = _apply(jsonDecode(payload), method, id, item, remove: remove, field: _listField(collection));
+      var next = _apply(jsonDecode(payload), method, id, item, remove: remove, field: _listField(collection));
+      if (remove && id != null) next = _dropParent(next, id);
       write(key, next);
     }
   }
@@ -257,6 +258,19 @@ List<dynamic> _applyList(List<dynamic> source, String method, String? id, Map<St
     copy.insert(0, item);
   }
   return copy;
+}
+
+dynamic _dropParent(dynamic node, String parentId) {
+  if (node is List) {
+    return [
+      for (final row in node)
+        if (!(row is Map && row['parentId']?.toString() == parentId)) _dropParent(row, parentId),
+    ];
+  }
+  if (node is Map) {
+    return node.map((key, value) => MapEntry(key, _dropParent(value, parentId)));
+  }
+  return node;
 }
 
 dynamic _swap(dynamic node, String localId, String serverId, Map<String, dynamic> server) {

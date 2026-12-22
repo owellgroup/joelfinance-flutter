@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../core/widgets.dart';
 import 'project_shared.dart';
 
 Color hexColor(dynamic value, [Color fallback = AppColors.orange]) {
@@ -184,6 +185,7 @@ class TaskTable extends StatelessWidget {
     this.ascending = true,
     this.onSort,
     this.showProject = true,
+    this.onDelete,
   });
 
   final List<Map<String, dynamic>> tasks;
@@ -193,6 +195,7 @@ class TaskTable extends StatelessWidget {
   final bool ascending;
   final ValueChanged<String>? onSort;
   final bool showProject;
+  final void Function(Map<String, dynamic> task)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -213,7 +216,7 @@ class TaskTable extends StatelessWidget {
       );
     }
     return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth < 640) return _Cards(tasks: tasks, onOpen: onOpen, onStatus: onStatus, showProject: showProject);
+      if (box.maxWidth < 640) return _Cards(tasks: tasks, onOpen: onOpen, onStatus: onStatus, showProject: showProject, onDelete: onDelete);
       final fixed = [
         const _Col('#', '#', 44, sortable: false),
         if (showProject) const _Col('project', 'Project', 140),
@@ -222,6 +225,7 @@ class TaskTable extends StatelessWidget {
         const _Col('start', 'Start', 106),
         const _Col('due', 'Due', 106),
         const _Col('progress', 'Progress', 124),
+        if (onDelete != null) const _Col('delete', '', 52, sortable: false),
       ];
       final used = fixed.fold<double>(0, (sum, item) => sum + item.width);
       final titleWidth = (box.maxWidth - used - 2).clamp(220.0, double.infinity);
@@ -335,17 +339,20 @@ class TaskTable extends StatelessWidget {
             Text('${(value * 100).round()}%', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           ],
         );
+      case 'delete':
+        return onDelete == null ? const SizedBox.shrink() : DeleteButton(tooltip: 'Delete task', onPressed: () => onDelete!(task));
     }
     return const SizedBox.shrink();
   }
 }
 
 class _Cards extends StatelessWidget {
-  const _Cards({required this.tasks, required this.onOpen, required this.onStatus, required this.showProject});
+  const _Cards({required this.tasks, required this.onOpen, required this.onStatus, required this.showProject, this.onDelete});
   final List<Map<String, dynamic>> tasks;
   final void Function(Map<String, dynamic> task) onOpen;
   final void Function(Map<String, dynamic> task, String status) onStatus;
   final bool showProject;
+  final void Function(Map<String, dynamic> task)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -407,6 +414,7 @@ class _Cards extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(percent(task['progressPercent']), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        if (onDelete != null) DeleteButton(tooltip: 'Delete task', onPressed: () => onDelete!(task)),
                       ],
                     ),
                   ],
@@ -496,10 +504,11 @@ class StatStrip extends StatelessWidget {
 }
 
 class ProjectCard extends StatelessWidget {
-  const ProjectCard({super.key, required this.project, required this.onOpen, required this.onEdit});
+  const ProjectCard({super.key, required this.project, required this.onOpen, required this.onEdit, this.onDelete});
   final Map<String, dynamic> project;
   final VoidCallback onOpen;
   final VoidCallback onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -567,6 +576,7 @@ class ProjectCard extends StatelessWidget {
                       Expanded(child: OutlinedButton.icon(onPressed: onEdit, icon: const Icon(Icons.edit_rounded, size: 16), label: const Text('Edit'))),
                       const SizedBox(width: 8),
                       Expanded(child: FilledButton.icon(onPressed: onOpen, icon: const Icon(Icons.open_in_new_rounded, size: 16), label: const Text('Open'))),
+                      if (onDelete != null) DeleteButton(tooltip: 'Delete project', onPressed: onDelete!),
                     ],
                   ),
                 ],
