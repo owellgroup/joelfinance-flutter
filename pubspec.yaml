@@ -1,7 +1,7 @@
 name: joelfinance
 description: JoelFinance personal finance and forex management.
 publish_to: "none"
-version: 1.0.10+10
+version: 1.0.11+11
 
 environment:
   sdk: ">=3.9.0 <4.0.0"

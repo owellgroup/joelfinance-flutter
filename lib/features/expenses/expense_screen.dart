@@ -22,6 +22,8 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
   List<Map<String, dynamic>> expenses = [];
   List<Map<String, dynamic>> transactions = [];
   List<Map<String, dynamic>> categories = [];
+  List<Map<String, dynamic>> incomeRows = [];
+  Map<String, dynamic> position = {};
 
   @override
   void initState() {
@@ -35,12 +37,16 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
       error = null;
     });
     try {
-      final bundle = await ref.read(apiProvider).expenses(preset: preset);
+      final api = ref.read(apiProvider);
+      final bundle = await api.expenses(preset: preset);
+      final income = await api.income(preset: preset);
       if (!mounted) return;
       setState(() {
         expenses = asList(bundle['expenses']);
         transactions = asList(bundle['transactions']);
         categories = asList(bundle['categories']);
+        incomeRows = asList(income['transactions']);
+        position = asMap(bundle['position']);
       });
     } on ApiException catch (failure) {
       if (mounted) setState(() => error = failure.message);
@@ -97,7 +103,7 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
                     'paymentDay': date.day,
                     'description': description.text,
                     'notes': notes.text,
-                  }), success: 'Expense saved');
+                  }), success: 'Expense saved. Income remaining updated');
                   if (!context.mounted || !ok) return;
                   Navigator.pop(context);
                   load();
@@ -155,7 +161,10 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
   Widget build(BuildContext context) {
     final paid = transactions.where((row) => row['status'] == 'PAID').fold<double>(0, (sum, row) => sum + asDouble(row['expense']));
     final open = transactions.where((row) => row['status'] != 'PAID' && row['status'] != 'SKIPPED').fold<double>(0, (sum, row) => sum + asDouble(row['expense']));
-    final currency = transactions.isEmpty ? 'NAD' : transactions.first['currency']?.toString() ?? 'NAD';
+    final incomeTotal = incomeRows.where((row) => row['status'] != 'SKIPPED').fold<double>(0, (sum, row) => sum + asDouble(row['income']));
+    final expenseTotal = transactions.where((row) => row['status'] != 'SKIPPED').fold<double>(0, (sum, row) => sum + asDouble(row['expense']));
+    final remaining = incomeTotal - expenseTotal;
+    final currency = position['currency']?.toString() ?? (transactions.isEmpty ? 'NAD' : transactions.first['currency']?.toString() ?? 'NAD');
     return RemoteBody(
       loading: loading,
       error: error,
@@ -163,13 +172,16 @@ class _ExpenseScreenState extends ConsumerState<ExpenseScreen> {
       child: PageBody(children: [
         PageHeader(
           title: 'Expenses',
-          subtitle: 'Unpaid expenses stay as commitments. They reduce projected cash, not actual cash, until you mark them paid.',
+          subtitle: 'Each expense is subtracted from income. Remaining is income minus expenses.',
           action: AddButton(onPressed: _create, tooltip: 'Add expense'),
         ),
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _category, icon: const Icon(Icons.category_rounded), label: const Text('Add category'))),
         RangeBar(preset: preset, onChanged: (value) { preset = value; load(); }),
         const SizedBox(height: 16),
         ResponsiveGrid(children: [
+          StatCard(label: 'Income', value: money(incomeTotal, currency: currency), icon: Icons.payments_rounded, color: AppColors.green),
+          StatCard(label: 'Expenses', value: money(expenseTotal, currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red, hint: 'Subtracted from income'),
+          StatCard(label: 'Remaining', value: money(remaining, currency: currency), icon: Icons.account_balance_wallet_rounded, color: remaining < 0 ? AppColors.red : AppColors.blue, hint: 'Income minus expenses'),
           StatCard(label: 'Paid', value: money(paid, currency: currency), icon: Icons.check_circle_rounded, color: AppColors.green),
           StatCard(label: 'Still to pay', value: money(open, currency: currency), icon: Icons.schedule_rounded, color: AppColors.orange),
           StatCard(label: 'Schedules', value: '${expenses.length}', icon: Icons.receipt_long_rounded, color: AppColors.red),

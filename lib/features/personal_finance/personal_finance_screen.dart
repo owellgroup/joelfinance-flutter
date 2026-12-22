@@ -78,7 +78,7 @@ class _PersonalFinanceScreenState extends ConsumerState<PersonalFinanceScreen> {
     final currency = summary['currency']?.toString() ?? profile['currency']?.toString() ?? 'NAD';
     final rows = asList(ledger['items']);
     return PageBody(children: [
-      const PageHeader(title: 'Personal finance', subtitle: 'Actual cash uses received income and paid expenses. Planned savings stay allocated until confirmed.'),
+      const PageHeader(title: 'Personal finance', subtitle: 'Remaining is income minus expenses. Actual cash uses received income and paid expenses.'),
       RangeBar(preset: preset, onChanged: (value) {
         preset = value;
         page = 0;
@@ -86,8 +86,10 @@ class _PersonalFinanceScreenState extends ConsumerState<PersonalFinanceScreen> {
       }),
       const SizedBox(height: 16),
       ResponsiveGrid(children: [
+        StatCard(label: 'Income', value: money(summary['totalExpectedIncome'], currency: currency), icon: Icons.payments_rounded, color: AppColors.blue),
+        StatCard(label: 'Expenses', value: money(asDouble(summary['totalPaidExpenses']) + asDouble(summary['totalCommittedUnpaid']), currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red, hint: 'Subtracted from income'),
+        StatCard(label: 'Remaining', value: money(asDouble(summary['totalExpectedIncome']) - asDouble(summary['totalPaidExpenses']) - asDouble(summary['totalCommittedUnpaid']), currency: currency), icon: Icons.account_balance_wallet_rounded, color: AppColors.green, hint: 'Income minus expenses'),
         StatCard(label: 'Actual cash', value: money(summary['actualCash'], currency: currency), icon: Icons.account_balance_wallet_rounded, color: AppColors.green),
-        StatCard(label: 'Expected income', value: money(summary['totalExpectedIncome'], currency: currency), icon: Icons.payments_rounded, color: AppColors.blue),
         StatCard(label: 'Received', value: money(summary['totalReceivedIncome'], currency: currency), icon: Icons.check_circle_rounded, color: AppColors.green),
         StatCard(label: 'Paid expenses', value: money(summary['totalPaidExpenses'], currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red),
         StatCard(label: 'Unpaid commitments', value: money(summary['totalCommittedUnpaid'], currency: currency), icon: Icons.schedule_rounded, color: AppColors.orange),

@@ -21,6 +21,7 @@ class _IncomeScreenState extends ConsumerState<IncomeScreen> {
   String preset = 'THIS_MONTH';
   List<Map<String, dynamic>> sources = [];
   List<Map<String, dynamic>> transactions = [];
+  List<Map<String, dynamic>> expenseRows = [];
 
   @override
   void initState() {
@@ -34,11 +35,14 @@ class _IncomeScreenState extends ConsumerState<IncomeScreen> {
       error = null;
     });
     try {
-      final bundle = await ref.read(apiProvider).income(preset: preset);
+      final api = ref.read(apiProvider);
+      final bundle = await api.income(preset: preset);
+      final expenses = await api.expenses(preset: preset);
       if (!mounted) return;
       setState(() {
         sources = asList(bundle['sources']);
         transactions = asList(bundle['transactions']);
+        expenseRows = asList(expenses['transactions']);
       });
     } on ApiException catch (failure) {
       if (mounted) setState(() => error = failure.message);
@@ -165,18 +169,22 @@ class _IncomeScreenState extends ConsumerState<IncomeScreen> {
   Widget build(BuildContext context) {
     final received = transactions.where((row) => row['status'] == 'RECEIVED').fold<double>(0, (sum, row) => sum + asDouble(row['income']));
     final expected = transactions.fold<double>(0, (sum, row) => sum + asDouble(row['income']));
+    final expenseTotal = expenseRows.where((row) => row['status'] != 'SKIPPED').fold<double>(0, (sum, row) => sum + asDouble(row['expense']));
+    final remaining = expected - expenseTotal;
     final currency = sources.isEmpty ? 'NAD' : sources.first['currency']?.toString() ?? 'NAD';
     return RemoteBody(
       loading: loading,
       error: error,
       onRetry: load,
       child: PageBody(children: [
-        PageHeader(title: 'Income', subtitle: 'Expected and due amounts stay open until you mark them received.', action: AddButton(onPressed: _create, tooltip: 'Add income')),
+        PageHeader(title: 'Income', subtitle: 'Expenses are subtracted from this income. Remaining is what is left.', action: AddButton(onPressed: _create, tooltip: 'Add income')),
         RangeBar(preset: preset, onChanged: (value) { preset = value; load(); }),
         const SizedBox(height: 16),
         ResponsiveGrid(children: [
-          StatCard(label: 'Expected in range', value: money(expected, currency: currency), icon: Icons.payments_rounded, color: AppColors.blue),
+          StatCard(label: 'Income', value: money(expected, currency: currency), icon: Icons.payments_rounded, color: AppColors.blue),
           StatCard(label: 'Received', value: money(received, currency: currency), icon: Icons.check_circle_rounded, color: AppColors.green),
+          StatCard(label: 'Expenses', value: money(expenseTotal, currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red, hint: 'Subtracted from income'),
+          StatCard(label: 'Remaining', value: money(remaining, currency: currency), icon: Icons.account_balance_wallet_rounded, color: remaining < 0 ? AppColors.red : AppColors.blue, hint: 'Income minus expenses'),
           StatCard(label: 'Still open', value: money(expected - received, currency: currency), icon: Icons.hourglass_bottom_rounded, color: AppColors.orange),
         ]),
         const SizedBox(height: 12),

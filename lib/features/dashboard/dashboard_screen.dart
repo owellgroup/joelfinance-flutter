@@ -97,6 +97,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const EmptyView(title: 'Personal finance is not set up', message: 'Open Personal Finance to record income, pocket money, and savings.')
         else
           ResponsiveGrid(children: [
+            StatCard(label: 'Income', value: money(personal['totalExpectedIncome'], currency: currency), icon: Icons.payments_rounded, color: AppColors.blue),
+            StatCard(label: 'Expenses', value: money(asDouble(personal['totalPaidExpenses']) + asDouble(personal['totalCommittedUnpaid']), currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red, hint: 'Subtracted from income'),
+            StatCard(label: 'Remaining', value: money(asDouble(personal['totalExpectedIncome']) - asDouble(personal['totalPaidExpenses']) - asDouble(personal['totalCommittedUnpaid']), currency: currency), icon: Icons.account_balance_wallet_rounded, color: AppColors.green, hint: 'Income minus expenses'),
             StatCard(label: 'Actual cash', value: money(personal['actualCash'], currency: currency), icon: Icons.account_balance_wallet_rounded, color: AppColors.green, hint: 'Received income minus paid cash'),
             StatCard(label: 'Received income', value: money(personal['totalReceivedIncome'], currency: currency), icon: Icons.payments_rounded, color: AppColors.green),
             StatCard(label: 'Paid expenses', value: money(personal['totalPaidExpenses'], currency: currency), icon: Icons.receipt_long_rounded, color: AppColors.red),
