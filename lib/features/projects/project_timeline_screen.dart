@@ -50,6 +50,18 @@ class _ProjectTimelineScreenState extends ConsumerState<ProjectTimelineScreen> {
     }
   }
 
+  Future<void> _deleteProject(Map<String, dynamic> project) async {
+    final ok = await confirmAction(context, 'Delete ${project['name'] ?? 'this project'} and its tasks?');
+    if (!ok || !mounted) return;
+    await runAction(context, () => ref.read(apiProvider).deleteProject(project['id'].toString()), success: 'Project deleted');
+    load();
+  }
+
+  Future<void> _deleteTask(Map<String, dynamic> task) async {
+    final removed = await deleteTaskNow(context, ref.read(apiProvider), task);
+    if (removed) load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final dated = projects.where((item) => item['startDate'] != null || item['deadline'] != null).toList();
@@ -62,23 +74,35 @@ class _ProjectTimelineScreenState extends ConsumerState<ProjectTimelineScreen> {
         const ProjectNav(),
         if (dated.isEmpty) const EmptyView(title: 'No dated projects', message: 'Add a start date or deadline to see a project on the timeline.'),
         for (final project in dated) ...[
-          InkWell(
-            onTap: () => context.go('/projects/workspace/${project['id']}'),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(project['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  _Bar(start: parseDate(project['startDate']), end: parseDate(project['deadline']), color: colorOf(project['color'], AppColors.orange), label: '${project['startDate'] ?? '—'} → ${project['deadline'] ?? '—'}'),
-                  for (final task in tasks.where((item) => item['projectId']?.toString() == project['id']?.toString() && item['dueDate'] != null))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6, left: 12),
-                      child: _Bar(start: parseDate(task['startDate']) ?? parseDate(task['dueDate']), end: parseDate(task['dueDate']), color: AppColors.blue, label: task['title']?.toString() ?? ''),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => context.go('/projects/workspace/${project['id']}'),
+                        child: Text(project['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      ),
                     ),
-                ],
-              ),
+                    DeleteButton(tooltip: 'Delete project', onPressed: () => _deleteProject(project)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                _Bar(start: parseDate(project['startDate']), end: parseDate(project['deadline']), color: colorOf(project['color'], AppColors.orange), label: '${project['startDate'] ?? '—'} → ${project['deadline'] ?? '—'}'),
+                for (final task in tasks.where((item) => item['projectId']?.toString() == project['id']?.toString() && item['dueDate'] != null))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 12),
+                    child: Row(
+                      children: [
+                        Expanded(child: _Bar(start: parseDate(task['startDate']) ?? parseDate(task['dueDate']), end: parseDate(task['dueDate']), color: AppColors.blue, label: task['title']?.toString() ?? '')),
+                        DeleteButton(tooltip: 'Delete task', onPressed: () => _deleteTask(task)),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

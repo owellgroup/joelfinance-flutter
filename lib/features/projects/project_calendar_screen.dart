@@ -120,6 +120,33 @@ class _ProjectCalendarScreenState extends ConsumerState<ProjectCalendarScreen> {
     }
   }
 
+  Future<void> deleteEvent(Map<String, dynamic> event) async {
+    final type = event['type']?.toString() ?? '';
+    final api = ref.read(apiProvider);
+    if (type == 'TASK') {
+      final id = event['taskId']?.toString();
+      if (id == null || id.isEmpty) return;
+      final removed = await deleteTaskNow(context, api, {'id': id, 'title': event['title']});
+      if (removed) load();
+      return;
+    }
+    if (type == 'MILESTONE') {
+      final id = event['milestoneId']?.toString();
+      if (id == null || id.isEmpty) return;
+      final ok = await confirmAction(context, 'Delete this milestone?');
+      if (!ok || !mounted) return;
+      await runAction(context, () => api.deleteProjectMilestone(id), success: 'Milestone deleted');
+      load();
+      return;
+    }
+    final projectId = event['projectId']?.toString();
+    if (projectId == null || projectId.isEmpty) return;
+    final ok = await confirmAction(context, 'Delete this project and its tasks?');
+    if (!ok || !mounted) return;
+    await runAction(context, () => api.deleteProject(projectId), success: 'Project deleted');
+    load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return RemoteBody(
@@ -187,15 +214,15 @@ class _ProjectCalendarScreenState extends ConsumerState<ProjectCalendarScreen> {
         ),
         const SizedBox(height: 12),
         if (mode == 'agenda')
-          _Agenda(events: events, onOpen: openEvent)
+          _Agenda(events: events, onOpen: openEvent, onDelete: deleteEvent)
         else if (mode == 'day')
-          _DayPanel(day: focus, events: onDay(focus), onOpen: openEvent)
+          _DayPanel(day: focus, events: onDay(focus), onOpen: openEvent, onDelete: deleteEvent)
         else if (mode == 'week')
-          _Week(start: rangeStart, eventsOf: onDay, onOpen: openEvent)
+          _Week(start: rangeStart, eventsOf: onDay, onOpen: openEvent, onDelete: deleteEvent)
         else ...[
           _Month(focus: focus, selected: selected, eventsOf: onDay, onSelect: (day) => setState(() => selected = day), onOpen: openEvent),
           const SizedBox(height: 12),
-          _DayPanel(day: selected, events: onDay(selected), onOpen: openEvent),
+          _DayPanel(day: selected, events: onDay(selected), onOpen: openEvent, onDelete: deleteEvent),
         ],
         const SizedBox(height: 16),
       ]),
@@ -339,9 +366,10 @@ class _Month extends StatelessWidget {
 }
 
 class _EventTile extends StatelessWidget {
-  const _EventTile({required this.event, required this.onOpen});
+  const _EventTile({required this.event, required this.onOpen, required this.onDelete});
   final Map<String, dynamic> event;
   final void Function(Map<String, dynamic> event) onOpen;
+  final Future<void> Function(Map<String, dynamic> event) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -367,6 +395,7 @@ class _EventTile extends StatelessWidget {
                 ),
               ),
               if (event['overdue'] == true) const Padding(padding: EdgeInsets.only(left: 8), child: Pill('Overdue', AppColors.red)),
+              DeleteButton(tooltip: 'Delete', onPressed: () => onDelete(event)),
               const Icon(Icons.chevron_right_rounded, color: AppColors.muted),
             ],
           ),
@@ -377,10 +406,11 @@ class _EventTile extends StatelessWidget {
 }
 
 class _DayPanel extends StatelessWidget {
-  const _DayPanel({required this.day, required this.events, required this.onOpen});
+  const _DayPanel({required this.day, required this.events, required this.onOpen, required this.onDelete});
   final DateTime day;
   final List<Map<String, dynamic>> events;
   final void Function(Map<String, dynamic> event) onOpen;
+  final Future<void> Function(Map<String, dynamic> event) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +432,7 @@ class _DayPanel extends StatelessWidget {
             if (events.isEmpty)
               const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('Nothing planned for this day.', style: TextStyle(color: AppColors.muted)))
             else
-              for (final event in events) _EventTile(event: event, onOpen: onOpen),
+              for (final event in events) _EventTile(event: event, onOpen: onOpen, onDelete: onDelete),
           ],
         ),
       ),
@@ -411,10 +441,11 @@ class _DayPanel extends StatelessWidget {
 }
 
 class _Week extends StatelessWidget {
-  const _Week({required this.start, required this.eventsOf, required this.onOpen});
+  const _Week({required this.start, required this.eventsOf, required this.onOpen, required this.onDelete});
   final DateTime start;
   final List<Map<String, dynamic>> Function(DateTime day) eventsOf;
   final void Function(Map<String, dynamic> event) onOpen;
+  final Future<void> Function(Map<String, dynamic> event) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -440,7 +471,7 @@ class _Week extends StatelessWidget {
                   ),
                 )
               else
-                _DayPanel(day: day, events: eventsOf(day), onOpen: onOpen),
+                _DayPanel(day: day, events: eventsOf(day), onOpen: onOpen, onDelete: onDelete),
           ],
         );
       }
@@ -495,9 +526,10 @@ class _Week extends StatelessWidget {
 }
 
 class _Agenda extends StatelessWidget {
-  const _Agenda({required this.events, required this.onOpen});
+  const _Agenda({required this.events, required this.onOpen, required this.onDelete});
   final List<Map<String, dynamic>> events;
   final void Function(Map<String, dynamic> event) onOpen;
+  final Future<void> Function(Map<String, dynamic> event) onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -523,7 +555,7 @@ class _Agenda extends StatelessWidget {
               ],
             ),
           ),
-          for (final event in entry.value) _EventTile(event: event, onOpen: onOpen),
+          for (final event in entry.value) _EventTile(event: event, onOpen: onOpen, onDelete: onDelete),
         ],
       ],
     );

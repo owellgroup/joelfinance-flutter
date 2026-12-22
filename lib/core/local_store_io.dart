@@ -117,8 +117,17 @@ class _IoStore implements LocalStore {
       final mentioned = id != null && payload.contains(id);
       if (!_matches(key, collection) && !(method != 'POST' && mentioned)) continue;
       var next = _apply(jsonDecode(payload), method, id, item, remove: remove, field: _listField(collection));
-      if (remove && id != null) next = _dropParent(next, id);
+      if (remove && id != null) {
+        next = _dropParent(next, id);
+        next = _dropRelated(next, id);
+      }
       write(key, next);
+    }
+    if (remove) {
+      for (final row in db.select('SELECT cache_key FROM cache')) {
+        final key = row['cache_key'] as String;
+        if (key.contains('/api/reports/')) db.execute('DELETE FROM cache WHERE cache_key = ?', [key]);
+      }
     }
   }
 
@@ -269,6 +278,27 @@ dynamic _dropParent(dynamic node, String parentId) {
   }
   if (node is Map) {
     return node.map((key, value) => MapEntry(key, _dropParent(value, parentId)));
+  }
+  return node;
+}
+
+bool _relatedGone(Map row, String id) {
+  if (row['id']?.toString() == id) return true;
+  if (row['taskId']?.toString() == id) return true;
+  if (row['milestoneId']?.toString() == id) return true;
+  if (row['projectId']?.toString() == id) return true;
+  return false;
+}
+
+dynamic _dropRelated(dynamic node, String id) {
+  if (node is List) {
+    return [
+      for (final row in node)
+        if (!(row is Map && _relatedGone(Map<String, dynamic>.from(row), id))) _dropRelated(row, id),
+    ];
+  }
+  if (node is Map) {
+    return node.map((key, value) => MapEntry(key, _dropRelated(value, id)));
   }
   return node;
 }

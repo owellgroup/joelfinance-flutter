@@ -84,12 +84,53 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }, success: 'Report downloaded');
   }
 
+  String _rowId(int index) {
+    final ids = table['rowIds'] as List?;
+    if (ids == null || index >= ids.length) return '';
+    return ids[index]?.toString() ?? '';
+  }
+
+  String _rowKind(int index) {
+    final kinds = table['rowKinds'] as List?;
+    if (kinds == null || index >= kinds.length) return '';
+    return kinds[index]?.toString() ?? '';
+  }
+
+  Future<void> _deleteRow(int index) async {
+    final id = _rowId(index);
+    final kind = _rowKind(index);
+    if (id.isEmpty || kind.isEmpty) return;
+    final ok = await confirmAction(context, 'Delete this ${kind.toLowerCase()} record?');
+    if (!ok || !mounted) return;
+    final api = ref.read(apiProvider);
+    await runAction(context, () async {
+      switch (kind) {
+        case 'INCOME':
+          await api.skipIncome(id);
+        case 'EXPENSE':
+          await api.skipExpense(id);
+        case 'POCKET':
+          await api.deletePocket(id);
+        case 'GOAL':
+          await api.deleteGoal(id);
+        case 'JOURNAL':
+          await api.deleteJournal(id);
+        case 'PROJECT':
+          await api.deleteProject(id);
+        case 'TASK':
+          await api.deleteTask(id);
+      }
+    }, success: 'Record deleted');
+    load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final options = module == 'forex' ? forexReports : personalReports;
     final columns = (table['columns'] as List?)?.map((item) => item.toString()).toList() ?? [];
     final rows = (table['rows'] as List?)?.map((row) => (row as List).map((cell) => cell.toString()).toList()).toList() ?? [];
     final totals = (table['totals'] as List?)?.map((item) => item.toString()).toList() ?? [];
+    final canDeleteAny = [for (var i = 0; i < rows.length; i++) _rowId(i)].any((id) => id.isNotEmpty);
     return RemoteBody(
       loading: loading,
       error: error,
@@ -126,7 +167,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         else if (isMobile(context))
           Column(
             children: [
-              for (final row in rows)
+              for (var index = 0; index < rows.length; index++)
                 Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: Padding(
@@ -134,8 +175,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (var i = 0; i < columns.length && i < row.length; i++)
-                          Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('${columns[i]}: ${row[i]}')),
+                        for (var i = 0; i < columns.length && i < rows[index].length; i++)
+                          Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('${columns[i]}: ${rows[index][i]}')),
+                        if (_rowId(index).isNotEmpty) Align(alignment: Alignment.centerRight, child: DeleteButton(onPressed: () => _deleteRow(index))),
                       ],
                     ),
                   ),
@@ -149,9 +191,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               child: DataTable(
                 headingRowColor: WidgetStateProperty.all(AppColors.black),
                 headingTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                columns: [for (final column in columns) DataColumn(label: Text(column))],
+                columns: [
+                  for (final column in columns) DataColumn(label: Text(column)),
+                  if (canDeleteAny) const DataColumn(label: Text('')),
+                ],
                 rows: [
-                  for (final row in rows) DataRow(cells: [for (final cell in row) DataCell(Text(cell))]),
+                  for (var index = 0; index < rows.length; index++)
+                    DataRow(cells: [
+                      for (final cell in rows[index]) DataCell(Text(cell)),
+                      if (canDeleteAny) DataCell(_rowId(index).isEmpty ? const SizedBox.shrink() : DeleteButton(onPressed: () => _deleteRow(index))),
+                    ]),
                   if (totals.isNotEmpty)
                     DataRow(cells: [
                       for (final cell in [
@@ -159,6 +208,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         for (var i = totals.length; i < columns.length; i++) '',
                       ].take(columns.length))
                         DataCell(Text(cell, style: const TextStyle(fontWeight: FontWeight.w800))),
+                      if (canDeleteAny) const DataCell(SizedBox.shrink()),
                     ]),
                 ],
               ),

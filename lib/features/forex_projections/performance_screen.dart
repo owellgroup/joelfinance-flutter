@@ -109,6 +109,7 @@ class _PerformanceScreenState extends ConsumerState<PerformanceScreen> {
                                 DataColumn(label: Text('Net'), numeric: true),
                                 DataColumn(label: Text('Close'), numeric: true),
                                 DataColumn(label: Text('Status')),
+                                DataColumn(label: Text('')),
                               ],
                               rows: [
                                 for (final day in journal)
@@ -121,6 +122,7 @@ class _PerformanceScreenState extends ConsumerState<PerformanceScreen> {
                                     DataCell(Text(money(day['netResult'], currency: currency))),
                                     DataCell(Text(money(day['closingBalance'], currency: currency))),
                                     DataCell(StatusChip(day['targetStatus']?.toString() ?? '')),
+                                    DataCell(DeleteButton(tooltip: 'Delete trading day', onPressed: () => _deleteDay(day))),
                                   ]),
                               ],
                             ),
@@ -130,13 +132,26 @@ class _PerformanceScreenState extends ConsumerState<PerformanceScreen> {
     );
   }
 
+  Future<void> _deleteDay(Map<String, dynamic> day) async {
+    final ok = await confirmAction(context, 'Delete ${prettyDate(day['date'])}? Later days will be rebuilt from the new chain.');
+    if (!ok || !mounted) return;
+    await runAction(context, () => ref.read(apiProvider).deleteJournal(day['id'].toString()), success: 'Trading day deleted');
+    load();
+  }
+
   Widget _mobileDay(Map<String, dynamic> day, String currency) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         title: Text(prettyDate(day['date']), style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text('Net ${money(day['netResult'], currency: currency)} · close ${money(day['closingBalance'], currency: currency)}'),
-        trailing: StatusChip(day['targetStatus']?.toString() ?? ''),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatusChip(day['targetStatus']?.toString() ?? ''),
+            DeleteButton(tooltip: 'Delete trading day', onPressed: () => _deleteDay(day)),
+          ],
+        ),
       ),
     );
   }

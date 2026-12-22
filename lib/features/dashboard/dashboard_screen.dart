@@ -43,6 +43,36 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
   }
 
+  Future<void> _deleteUpcoming(Map<String, dynamic> item) async {
+    final id = item['id']?.toString();
+    if (id == null || id.isEmpty) return;
+    final kind = item['kind']?.toString() ?? '';
+    final ok = await confirmAction(context, 'Delete this ${kind.toLowerCase()} entry?');
+    if (!ok || !mounted) return;
+    if (kind == 'INCOME') {
+      await runAction(context, () => ref.read(apiProvider).skipIncome(id), success: 'Income deleted');
+    } else {
+      await runAction(context, () => ref.read(apiProvider).skipExpense(id), success: 'Expense deleted');
+    }
+    load();
+  }
+
+  Future<void> _deleteRecent(Map<String, dynamic> item) async {
+    final id = item['id']?.toString();
+    if (id == null || id.isEmpty) return;
+    final kind = item['kind']?.toString() ?? '';
+    final ok = await confirmAction(context, kind == 'FOREX' ? 'Delete this trading day?' : 'Delete this ${kind.toLowerCase()} entry?');
+    if (!ok || !mounted) return;
+    if (kind == 'INCOME') {
+      await runAction(context, () => ref.read(apiProvider).skipIncome(id), success: 'Income deleted');
+    } else if (kind == 'EXPENSE') {
+      await runAction(context, () => ref.read(apiProvider).skipExpense(id), success: 'Expense deleted');
+    } else if (kind == 'FOREX') {
+      await runAction(context, () => ref.read(apiProvider).deleteJournal(id), success: 'Trading day deleted');
+    }
+    load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final personal = asMap(data['personal']);
@@ -105,10 +135,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         LayoutBuilder(builder: (context, constraints) {
           final stacked = constraints.maxWidth < 900;
           final panels = [
-            _Items(title: 'Upcoming income', items: asList(data['upcomingIncome']), currency: currency),
-            _Items(title: 'Upcoming expenses', items: asList(data['upcomingExpenses']), currency: currency),
-            _Recent(title: 'Recent personal', items: asList(data['recentPersonal'])),
-            _Recent(title: 'Recent forex', items: asList(data['recentForex'])),
+            _Items(title: 'Upcoming income', items: asList(data['upcomingIncome']), currency: currency, onDelete: _deleteUpcoming),
+            _Items(title: 'Upcoming expenses', items: asList(data['upcomingExpenses']), currency: currency, onDelete: _deleteUpcoming),
+            _Recent(title: 'Recent personal', items: asList(data['recentPersonal']), onDelete: _deleteRecent),
+            _Recent(title: 'Recent forex', items: asList(data['recentForex']), onDelete: _deleteRecent),
           ];
           if (stacked) {
             return Column(children: [for (final panel in panels) Padding(padding: const EdgeInsets.only(bottom: 12), child: panel)]);
@@ -148,10 +178,11 @@ class _Alerts extends StatelessWidget {
 }
 
 class _Items extends StatelessWidget {
-  const _Items({required this.title, required this.items, required this.currency});
+  const _Items({required this.title, required this.items, required this.currency, required this.onDelete});
   final String title;
   final List<Map<String, dynamic>> items;
   final String currency;
+  final Future<void> Function(Map<String, dynamic> item) onDelete;
   @override
   Widget build(BuildContext context) {
     return SectionCard(
@@ -163,21 +194,30 @@ class _Items extends StatelessWidget {
                 for (final item in items.take(6))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(item['description']?.toString() ?? ''),
-                        Text(prettyDate(item['date']), style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
-                            StatusChip(item['status']?.toString() ?? ''),
-                          ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item['description']?.toString() ?? ''),
+                              Text(prettyDate(item['date']), style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  MoneyText(item['amount'], currency: item['currency']?.toString() ?? currency),
+                                  StatusChip(item['status']?.toString() ?? ''),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
+                        if ((item['id']?.toString() ?? '').isNotEmpty)
+                          DeleteButton(tooltip: 'Delete', onPressed: () => onDelete(item)),
                       ],
                     ),
                   ),
@@ -188,9 +228,10 @@ class _Items extends StatelessWidget {
 }
 
 class _Recent extends StatelessWidget {
-  const _Recent({required this.title, required this.items});
+  const _Recent({required this.title, required this.items, required this.onDelete});
   final String title;
   final List<Map<String, dynamic>> items;
+  final Future<void> Function(Map<String, dynamic> item) onDelete;
   @override
   Widget build(BuildContext context) {
     return SectionCard(
@@ -204,7 +245,14 @@ class _Recent extends StatelessWidget {
                     contentPadding: EdgeInsets.zero,
                     title: Text(item['description']?.toString() ?? ''),
                     subtitle: Text('${prettyDate(item['date'])} · ${item['section'] ?? ''}'),
-                    trailing: MoneyText(item['amount'], currency: item['currency']?.toString() ?? 'NAD', signed: true),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        MoneyText(item['amount'], currency: item['currency']?.toString() ?? 'NAD', signed: true),
+                        if ((item['id']?.toString() ?? '').isNotEmpty)
+                          DeleteButton(tooltip: 'Delete', onPressed: () => onDelete(item)),
+                      ],
+                    ),
                   ),
               ],
             ),
